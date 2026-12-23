@@ -13,9 +13,10 @@ chaos.effect{
         nextCheck = chaos.now() + 0.1
         local booms = 0
         local next = {}
+        local me = chaos.player()
         for _, p in ipairs(chaos.nearbyPeds(70, 48)) do
             local key = tostring(p)
-            if p:exists() and not boomed[key] then
+            if p:exists() and p ~= me and not ENTITY.IS_ENTITY_A_MISSION_ENTITY(p) and not boomed[key] then
                 local hp = ENTITY.GET_ENTITY_HEALTH(p)
                 local down, rag = PED.IS_PED_DEAD_OR_DYING(p, true), PED.IS_PED_RAGDOLL(p)
                 local was = seen[key]

@@ -15,7 +15,7 @@ chaos.effect{
         local mine = chaos.vehicle()
         if mine then list[#list + 1] = mine end
         for _, v in ipairs(list) do
-            if v:exists() then
+            if v:exists() and (v == mine or not ENTITY.IS_ENTITY_A_MISSION_ENTITY(v)) then
                 ENTITY.SET_ENTITY_MAX_SPEED(v, 13.41)
                 limited[tostring(v)] = v
             end

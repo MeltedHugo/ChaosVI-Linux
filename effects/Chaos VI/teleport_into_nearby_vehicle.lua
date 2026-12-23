@@ -10,7 +10,7 @@ chaos.effect{
         local mine = chaos.vehicle()
         local v
         for _, c in ipairs(chaos.nearbyVehicles(80, 8)) do
-            if c ~= mine and c:exists() and not ENTITY.IS_ENTITY_DEAD(c) then v = c; break end
+            if c ~= mine and c:exists() and not ENTITY.IS_ENTITY_DEAD(c) and not ENTITY.IS_ENTITY_A_MISSION_ENTITY(c) then v = c; break end
         end
         if not v then chaos.log("Teleport Into Nearby Vehicle: no other vehicle near"); return end
         local seat = -1

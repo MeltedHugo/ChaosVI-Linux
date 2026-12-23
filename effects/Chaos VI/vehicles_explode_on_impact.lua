@@ -20,7 +20,7 @@ chaos.effect{
         local now = chaos.now()
         local next = {}
         for _, v in ipairs(list) do
-            if v:exists() and not ENTITY.IS_ENTITY_DEAD(v) then
+            if v:exists() and not ENTITY.IS_ENTITY_DEAD(v) and (v == chaos.vehicle() or not ENTITY.IS_ENTITY_A_MISSION_ENTITY(v)) then
                 local key = tostring(v)
                 local speed, body = ENTITY.GET_ENTITY_SPEED(v), VEHICLE.GET_VEHICLE_BODY_HEALTH(v)
                 local prev = last[key]

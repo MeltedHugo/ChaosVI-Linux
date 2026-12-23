@@ -13,7 +13,7 @@ chaos.effect{
         nextScan = now + 0.4
         local mine = chaos.vehicle()
         for _, v in ipairs(chaos.nearbyVehicles(80, 32)) do
-            if v ~= mine and v:exists() then
+            if v ~= mine and v:exists() and not ENTITY.IS_ENTITY_A_MISSION_ENTITY(v) then
                 ENTITY.SET_ENTITY_VISIBLE(v, false)
                 hidden[tostring(v)] = v
             end

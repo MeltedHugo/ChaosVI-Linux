@@ -21,7 +21,7 @@ local function releaseWild(p, me)
     local other
     if math.random(0, 1) == 0 then
         for _, cand in ipairs(chaos.nearbyPeds(45, 20)) do
-            if cand ~= me and cand ~= p and cand:exists() and PED.IS_PED_HUMAN(cand)
+            if cand ~= me and cand ~= p and cand:exists() and not ENTITY.IS_ENTITY_A_MISSION_ENTITY(cand) and PED.IS_PED_HUMAN(cand)
                 and not PED.IS_PED_DEAD_OR_DYING(cand, true) then
                 other = cand
                 break

@@ -26,24 +26,32 @@ chaos.effect{
             for key, f in pairs(floaters) do
                 if not f.e:exists() then floaters[key] = nil; count = count - 1 end
             end
-            for _, p in ipairs(chaos.nearbyPeds(35, 30)) do add(p, true) end
-            for _, v in ipairs(chaos.nearbyVehicles(35, 20)) do add(v, false) end
+            local me = chaos.player()
+            local mine = chaos.vehicle()
+            for _, p in ipairs(chaos.nearbyPeds(35, 30)) do
+                if p ~= me and p:exists() and not ENTITY.IS_ENTITY_A_MISSION_ENTITY(p) then add(p, true) end
+            end
+            for _, v in ipairs(chaos.nearbyVehicles(35, 20)) do
+                if v ~= mine and v:exists() and not ENTITY.IS_ENTITY_A_MISSION_ENTITY(v) then add(v, false) end
+            end
         end
         for _, f in pairs(floaters) do
-            local z = chaos.coords(f.e).z
-            local atTop = z >= f.baseZ + ceiling
-            if not f.ped then
-                if atTop then
-                    ENTITY.SET_ENTITY_VELOCITY(f.e, chaos.vec(0, 0, 0))
-                elseif z < f.baseZ + 0.5 and now - f.kicked > 0.6 then
+            if f.e:exists() then
+                local z = chaos.coords(f.e).z
+                local atTop = z >= f.baseZ + ceiling
+                if not f.ped then
+                    if atTop then
+                        ENTITY.SET_ENTITY_VELOCITY(f.e, chaos.vec(0, 0, 0))
+                    elseif z < f.baseZ + 0.5 and now - f.kicked > 0.6 then
+                        chaos.push(f.e, 0, 0, lift)
+                        f.kicked = now
+                    end
+                elseif z < f.baseZ + 0.5 and not PED.IS_PED_RAGDOLL(f.e) and now - f.kicked > 0.6 then
                     chaos.push(f.e, 0, 0, lift)
                     f.kicked = now
+                else
+                    ENTITY.SET_ENTITY_VELOCITY(f.e, chaos.vec(0, 0, atTop and 0 or lift))
                 end
-            elseif z < f.baseZ + 0.5 and not PED.IS_PED_RAGDOLL(f.e) and now - f.kicked > 0.6 then
-                chaos.push(f.e, 0, 0, lift)
-                f.kicked = now
-            else
-                ENTITY.SET_ENTITY_VELOCITY(f.e, chaos.vec(0, 0, atTop and 0 or lift))
             end
         end
     end,
