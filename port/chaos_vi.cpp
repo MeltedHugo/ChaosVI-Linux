@@ -6128,14 +6128,38 @@ void KEROSENE_CALL onTick(void*, double dt) {
         g_safetyHold = false;
         g_safetyClearSince = -1.0;
     }
-    if ((g_paused || inTransition) && g_on) {  // v0.14.7: Pause Chaos / safety hold: every timer holds still
+    const int gt = MISC::GET_GAME_TIMER();
+    static int g_lastGameTimer = -1;
+    static double g_gtStallSince = -1.0;
+    if (g_lastGameTimer < 0 || gt != g_lastGameTimer) {
+        g_lastGameTimer = gt;
+        g_gtStallSince = -1.0;
+    } else if (dt > 0.0 && g_gtStallSince < 0.0) {
+        g_gtStallSince = g_now;
+    }
+    const bool gameMenuPaused = !inTransition && g_gtStallSince >= 0.0 && (g_now - g_gtStallSince) >= 0.12;
+    const bool holdTimers = g_paused || inTransition || gameMenuPaused;
+    if (holdTimers) {  // Pause Chaos / game pause menu or map / safety hold: every timer holds still
         for (Active& a : g_active) a.end += dt;
-        g_next += dt;
-        g_metaNext += dt;
-        g_voteAfter += dt;
+        if (g_on) {
+            g_next += dt;
+            g_metaNext += dt;
+            g_voteAfter += dt;
+        }
+        if (g_bomb.on) {
+            g_bomb.at += dt;
+            g_bomb.nextBeep += dt;
+        }
+        if (g_ko.on) {
+            g_ko.from += dt;
+            if (g_ko.getUp > 0) g_ko.getUp += dt;
+            if (g_ko.still > 0) g_ko.still += dt;
+            if (g_ko.minUntil > 0) g_ko.minUntil += dt;
+            if (g_ko.sent > 0) g_ko.sent += dt;
+        }
     }
     // Run timed effects; stop the ones whose time is up.
-    for (size_t k = 0; k < g_active.size() && !g_paused && !inTransition;) {
+    for (size_t k = 0; k < g_active.size() && !holdTimers;) {
         if (g_now >= g_active[k].end) {
             stopOne(k);
             continue;
@@ -6193,7 +6217,7 @@ void KEROSENE_CALL onTick(void*, double dt) {
     if (g_ejectFrom >= 0) ejectTick();
     safeTick();
     throwTick();
-    if (g_ko.on) koTick();
+    if (g_ko.on && !holdTimers) koTick();
     furryStarsTick();
     sizeAfterTick();
     tanksTick();
@@ -6201,13 +6225,13 @@ void KEROSENE_CALL onTick(void*, double dt) {
     g_recent.erase(std::remove_if(g_recent.begin(), g_recent.end(), [](const Recent& r) { return g_now - r.at > 90.0; }),
                    g_recent.end());
     if (g_recent.size() > 12) g_recent.erase(g_recent.begin(), g_recent.end() - 12);
-    if (g_on && g_noChaos) g_next += dt;  // No Chaos: the timer holds still
-    else if (g_on && g_chaosSpeed != 1.f) g_next -= dt * double(g_chaosSpeed - 1.f);  // meta: the timer runs faster or slower
-    if (g_on && !inTransition && g_metaOn && g_now >= g_metaNext) {
+    if (!holdTimers && g_on && g_noChaos) g_next += dt;  // No Chaos: the timer holds still
+    else if (!holdTimers && g_on && g_chaosSpeed != 1.f) g_next -= dt * double(g_chaosSpeed - 1.f);  // meta: the timer runs faster or slower
+    if (g_on && !holdTimers && g_metaOn && g_now >= g_metaNext) {
         g_metaNext = g_now + g_metaEvery;
         triggerMeta();
     }
-    if (g_on && !inTransition && g_now >= g_next) {
+    if (g_on && !holdTimers && g_now >= g_next) {
         g_next = g_now + g_interval;
         if (g_noChaos) {
             voteCancel();
