@@ -4674,18 +4674,39 @@ void KEROSENE_CALL policeJob(void*) {
     snprintf(m, sizeof m, "chaos: Spawn Police: %d officer%s (%016llX)", made, made == 1 ? "" : "s", (unsigned long long)key);
     logLine(m);
 }
-struct TankCrew { Ped d; Vehicle v; };
+struct TankCrew { Ped d; Vehicle v; double born; };
 std::vector<TankCrew> g_tankCrews;
 double g_tankNext = 0;
+void clearTanks() {
+    for (const TankCrew& t : g_tankCrews) {
+        if (exists(t.d)) dropEntity(t.d, true);
+        if (exists(t.v)) dropEntity(t.v, true);
+    }
+    g_tankCrews.clear();
+}
 void tanksTick() {
     if (g_tankCrews.empty() || g_now < g_tankNext) return;
     g_tankNext = g_now + 2.0;
     const Ped me = self();
     if (!exists(me)) return;
     const Vector3 mine = coords(me);
-    g_tankCrews.erase(std::remove_if(g_tankCrews.begin(), g_tankCrews.end(), [](const TankCrew& t) {
-        return !exists(t.d) || PED::IS_PED_DEAD_OR_DYING(t.d, TRUE) || !exists(t.v) || ENTITY::IS_ENTITY_DEAD(t.v); }), g_tankCrews.end());
+    for (size_t i = 0; i < g_tankCrews.size();) {
+        const TankCrew& t = g_tankCrews[i];
+        const bool expired = g_now - t.born > 75.0;
+        const bool dead = !exists(t.d) || PED::IS_PED_DEAD_OR_DYING(t.d, TRUE) || !exists(t.v) || ENTITY::IS_ENTITY_DEAD(t.v);
+        if (expired || dead) {
+            if (expired) {
+                if (exists(t.d)) dropEntity(t.d, false);
+                if (exists(t.v)) dropEntity(t.v, false);
+            }
+            g_tankCrews[i] = g_tankCrews.back();
+            g_tankCrews.pop_back();
+        } else {
+            ++i;
+        }
+    }
     for (const TankCrew& t : g_tankCrews) {
+        if (g_now - t.born < 3.0) continue;  // 3 s spawn grace before firing
         if (!PED::IS_PED_IN_VEHICLE(t.d, t.v, FALSE, FALSE, FALSE)) continue;
         if (dist(coords(t.v), mine) < 120.f) TASK::TASK_VEHICLE_SHOOT_AT_PED(t.d, me, 20.f);
         else if (!PED::IS_PED_IN_COMBAT(t.d, me)) TASK::TASK_COMBAT_PED(t.d, me, 0, 0, 0, 0);
@@ -4706,7 +4727,7 @@ void KEROSENE_CALL tanksJob(void*) {
     int made = 0;
     const float a0 = frand(0.f, 6.2832f);
     for (int i = 0; i < 4; ++i) {
-        const float a = a0 + 1.5708f * float(i) + frand(-0.25f, 0.25f), r = frand(40.f, 50.f);
+        const float a = a0 + 1.5708f * float(i) + frand(-0.25f, 0.25f), r = frand(55.f, 75.f);
         const Vector3 probeAt = vec(c.x + std::cos(a) * r, c.y + std::sin(a) * r, c.z + 40.f);
         float z = c.z;
         alignas(16) float found[4] = {}, normal[4] = {};
@@ -4728,7 +4749,7 @@ void KEROSENE_CALL tanksJob(void*) {
                 PED::SET_PED_COMBAT_ATTRIBUTES(d, CB_LEAVE_VEHICLES, FALSE);
                 PED::SET_PED_COMBAT_ATTRIBUTES(d, CB_DRIVEBYS, TRUE);
                 TASK::TASK_COMBAT_PED(d, me, 0, 0, 0, 0);
-                g_tankCrews.push_back({d, v});
+                g_tankCrews.push_back({d, v, g_now});
             }
         }
         ++made;
@@ -6085,9 +6106,10 @@ void KEROSENE_CALL onTick(void*, double dt) {
             if (!g_safetyHold) {
                 g_safetyHold = true;
                 const bool wasPaused = g_paused;
-                const bool hadWork = !g_active.empty() || g_gravOn || g_fly.on || g_ko.on;
+                const bool hadWork = !g_active.empty() || g_gravOn || g_fly.on || g_ko.on || !g_tankCrews.empty();
                 luapk::stopAllCos();
                 stopAll();
+                clearTanks();
                 g_paused = wasPaused;
                 MISC::SET_TIME_SCALE(1.0f);
                 if (hadWork) logLine("chaos: safety guard: stopped active effects during fade/death/loading");
