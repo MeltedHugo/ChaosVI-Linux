@@ -3582,24 +3582,6 @@ uint32_t randomPreset(const CarModel& c) {
     }
     return 0;
 }
-void upgradeAll(bool mine) {
-    if (!nativeExists(kApplyPreset)) return;
-    std::vector<Vehicle> list;
-    if (mine) { if (inVehicle()) list.push_back(myVehicle()); }
-    else list = nearbyVehicles(100.f, 40);
-    int done = 0;
-    for (const Vehicle& v : list) {
-        if (!exists(v) || ENTITY::IS_ENTITY_DEAD(v)) continue;
-        const CarModel* c = carByKey(vh::invoke<uint64_t>(kGetEntityModel, v));
-        const uint32_t p = c ? randomPreset(*c) : 0;
-        if (!p) continue;
-        vh::invoke<void>(kApplyPreset, v, uint64_t(p));
-        ++done;
-    }
-    char m[96];
-    snprintf(m, sizeof m, "chaos: Random Upgrade %s: %d of %d vehicles got a random version", mine ? "Current Vehicle" : "Traffic", done, int(list.size()));
-    logLine(m);
-}
 
 constexpr uint64_t kPartSlot = 0xAC7E989CA0303B7Aull, kFitPart = 0xF8D9720AB9633C40ull;
 namespace vparts {
@@ -3752,57 +3734,19 @@ const char* put(const Vehicle& v, const Car& c, uint32_t slot, uint32_t item, in
 }
 }  // namespace vparts
 
-#include "vehicle_slots.inc"
-struct Upgrade { bool on = false, busy = false; std::vector<Vehicle> done; double next = 0; int cars = 0, parts = 0; int byGroup[6] = {}; } g_upg;
-constexpr uint32_t kTiresSlot = 0x90C4FF07u, kWheelSizeSlot = 0x70CC453Cu, kWheelSizeFront = 0x011A656Du,
-                   kWheelSizeRear = 0xF58F0E57u, kRimColorway = 0xE3BFB1ACu, kTireLettering = 0x1E262ED5u;
-// -1: the part list failed (parts off), 0: nothing changed, 1: one part fitted
-int fitRandomPart(const Vehicle& v, const vparts::Car& c, uint32_t slot, std::vector<uint32_t>& buf) {
-    const int n = vparts::guardedParts(c.ecs, slot, buf.data(), int(buf.size()));
-    if (n < 0) return -1;
-    if (n == 0) return 0;
-    const uint32_t item = buf[size_t(rnd()) % size_t(n)];
-    const int64_t cur = vparts::itemIn(c, slot);
-    if (cur < 0) return -1;
-    if (cur == int64_t(item)) return 0;
-    if (cur > 0) vh::invoke<void>(kRemovePart, v, uint64_t(cur));
-    vh::invoke<void>(kFitPart, v, uint64_t(item), uint64_t(0));
+struct Upgrade { bool on = false, busy = false; std::vector<Vehicle> done; double next = 0; int cars = 0; } g_upg;
+// Applies one of the vehicle's own game-authored shop/traffic presets atomically via _APPLY_VEHICLE_PRESET_BY_HASH
+// rather than stripping and refitting dozens of raw mod slots across frames (which can leave null drawables mid-render).
+int upgradeCar(const Vehicle& v, bool mine) {
+    if (!exists(v) || ENTITY::IS_ENTITY_DEAD(v) || !nativeExists(kApplyPreset)) return 0;
+    const bool owned = ENTITY::IS_ENTITY_A_MISSION_ENTITY(v) && std::find(g_swapMade.begin(), g_swapMade.end(), v) == g_swapMade.end();
+    if (owned && !mine) return 0;
+    const CarModel* c = carByKey(vh::invoke<uint64_t>(kGetEntityModel, v));
+    const uint32_t preset = c ? randomPreset(*c) : 0;
+    if (!preset) return 0;
+    vh::invoke<void>(kApplyPreset, v, uint64_t(preset));
+    if (!owned) swapFixNow(v);
     return 1;
-}
-int upgradeCar(const Vehicle& v, int* byGroup) {
-    vparts::Car c;
-    if (!exists(v) || ENTITY::IS_ENTITY_DEAD(v) || !vparts::carOf(v, &c)) return 0;
-    std::vector<uint32_t> buf(512);
-    int changed = 0, asked = 0;
-    {
-        std::vector<uint32_t> wheels = {kTiresSlot, kRimColorway, kTireLettering};
-        if (rnd() % 100 < 25) { wheels.push_back(kWheelSizeFront); wheels.push_back(kWheelSizeRear); }
-        else wheels.push_back(kWheelSizeSlot);
-        for (uint32_t slot : wheels) {
-            if (!exists(v) || !vparts::ok()) return changed;
-            const int r = fitRandomPart(v, c, slot, buf);
-            if (r < 0) { vparts::off("part list"); return changed; }
-            if (r > 0) { ++changed; if (byGroup) ++byGroup[2]; }
-        }
-        WAIT(0);
-    }
-    for (const UpgradeSlot& us : kUpgradeSlots) {
-        if (us.group == 2) continue;
-        if (!exists(v) || !vparts::ok()) break;
-        const int n = vparts::guardedParts(c.ecs, us.slot, buf.data(), int(buf.size()));
-        if (n < 0) { vparts::off("part list"); break; }
-        if (++asked % 12 == 0) WAIT(0);
-        if (n == 0 || rnd() % 100 >= 75) continue;
-        const uint32_t item = buf[size_t(rnd()) % size_t(n)];
-        const int64_t cur = vparts::itemIn(c, us.slot);
-        if (cur < 0) break;
-        if (cur == int64_t(item)) continue;
-        if (cur > 0) vh::invoke<void>(kRemovePart, v, uint64_t(cur));
-        vh::invoke<void>(kFitPart, v, uint64_t(item), uint64_t(0));
-        ++changed;
-        if (byGroup && us.group < 6) ++byGroup[us.group];
-    }
-    return changed;
 }
 void KEROSENE_CALL upgradeJob(void* user) {
     struct Done { ~Done() { g_upg.busy = false; } } done;
@@ -3814,23 +3758,21 @@ void KEROSENE_CALL upgradeJob(void* user) {
         for (const Vehicle& v : vehiclesWide(200.f, 60))
             if (v != myVehicle()) list.push_back(v);
     }
-    int cars = 0, parts = 0;
+    int cars = 0;
     for (const Vehicle& v : list) {
         if (!mine && (!g_upg.on || std::find(g_upg.done.begin(), g_upg.done.end(), v) != g_upg.done.end())) continue;
         if (!mine) g_upg.done.push_back(v);
-        const int k = upgradeCar(v, g_upg.byGroup);
-        if (k) { ++cars; parts += k; }
+        cars += upgradeCar(v, mine);
         WAIT(0);
     }
     g_upg.cars += cars;
-    g_upg.parts += parts;
     if (mine) {
         char m[120];
-        snprintf(m, sizeof m, "chaos: Random Upgrade Current Vehicle: %d parts changed", parts);
+        snprintf(m, sizeof m, "chaos: Random Upgrade Current Vehicle: %s", cars ? "applied a random preset" : "skipped");
         logLine(m);
     }
 }
-bool upgradeOk() { return vparts::ok() && nativeExists(kFitPart) && nativeExists(kRemovePart) && !g_upg.busy; }
+bool upgradeOk() { return nativeExists(kApplyPreset) && !g_upg.busy; }
 void upgradeMine() {
     if (g_upg.busy) return;  // v0.14.7: it's still going: this one is the same one
     g_upg.busy = true;
@@ -3839,8 +3781,7 @@ void upgradeMine() {
 void upgradeTrafficStart() {
     g_upg.on = true;
     g_upg.done.clear();
-    g_upg.cars = g_upg.parts = 0;
-    for (int& g : g_upg.byGroup) g = 0;
+    g_upg.cars = 0;
     g_upg.next = 0;
 }
 void upgradeTrafficTick(double) {
@@ -3851,10 +3792,8 @@ void upgradeTrafficTick(double) {
 }
 void upgradeTrafficStop() {
     g_upg.on = false;
-    char m[240];
-    snprintf(m, sizeof m, "chaos: Random Upgrade Traffic over: %d vehicles, %d parts (performance %d, body %d, wheels %d, paint %d, lights %d, "
-             "windows %d)", g_upg.cars, g_upg.parts, g_upg.byGroup[0], g_upg.byGroup[1], g_upg.byGroup[2], g_upg.byGroup[3], g_upg.byGroup[4],
-             g_upg.byGroup[5]);
+    char m[160];
+    snprintf(m, sizeof m, "chaos: Random Upgrade Traffic over: %d vehicles got random presets", g_upg.cars);
     logLine(m);
 }
 
@@ -3894,7 +3833,10 @@ void KEROSENE_CALL liftJob(void*) {
         if (std::find(g_lift.tried.begin(), g_lift.tried.end(), v) != g_lift.tried.end()) continue;
         g_lift.tried.push_back(v);
         vparts::Car c;
-        if (!exists(v) || ENTITY::IS_ENTITY_DEAD(v) || !vparts::carOf(v, &c)) continue;
+        if (!exists(v) || ENTITY::IS_ENTITY_DEAD(v)) continue;
+        const bool owned = ENTITY::IS_ENTITY_A_MISSION_ENTITY(v) && std::find(g_swapMade.begin(), g_swapMade.end(), v) == g_swapMade.end();
+        if (owned && v != myVehicle()) continue;
+        if (!vparts::carOf(v, &c)) continue;
         Lifted l{v, {}};
         for (const auto& t : g_lift.targets) {
             const int64_t cur = vparts::itemIn(c, t.first);
