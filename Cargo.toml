@@ -3,6 +3,7 @@ name = "chaos-vi"
 description = "Chaos VI mod by Ghostdudes, ported to PengVIn native Linux Mod ABI v1"
 version = "0.15.0"
 edition = "2024"
+rust-version = "1.100"
 license = "MIT"
 publish = false
 
@@ -14,6 +15,21 @@ pengvin-mod = { path = "sdk/pengvin-mod" }
 
 [build-dependencies]
 cc = { version = "1.11.3", features = ["parallel"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+mem_forget = "warn"
+lossy_float_literal = "warn"
+unchecked_time_subtraction = "warn"
+map_err_ignore = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+let_underscore_future = "warn"
 
 [profile.quick]
 inherits = "release"
