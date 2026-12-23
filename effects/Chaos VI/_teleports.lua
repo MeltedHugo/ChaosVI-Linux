@@ -3,7 +3,7 @@
 -- need into your pack instead.)
 ChaosVI = ChaosVI or {}
 
--- Places. x and y from Kerosene's locations.txt ("GTA VI Landmarks Data", CC BY 4.0, gtadb.org and contributors),
+-- Places. x and y from Kerosene's locations.txt ("Landmarks Data", CC BY 4.0, gtadb.org and contributors),
 -- the ground found there. A z is a saved spot (where you stood, feet 1 m lower) and a heading in radians.
 ChaosVI.places = {
     {key = "prison", effect = "Teleport to Leonida State Prison", name = "Leonida State Prison", x = -5061.067, y = 1774.048, z = 30.080, heading = 1.3712},

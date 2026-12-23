@@ -4,7 +4,7 @@ A native Linux port of **Chaos VI** (originally by **Ghostdudes**), with custom 
 
 ## Features
 
-- **128 Lua 5.4.7 Chaos Effects** across Meta, Peds, Player, Props, Teleport, Time, Vehicles, Weather, and World categories, with 6,829 natives exposed to Lua.
+- **136 Lua 5.4.7 Chaos Effects** (120 built-in `Chaos VI` effects + 16 in `ChaosModV Classics`, including Flapping Doors, Unlatched Doors, Brake Failure, Stuck Handbrake, Erratic Drivers, Autorun, Lights Out, and more) across Meta, Peds, Player, Props, Teleport, Time, Vehicles, Weather, and World categories, with 6,829 natives exposed to Lua.
 - **Native PengVIn Mod ABI v1** (`libchaos_vi.so`) — renders the countdown bar, active effects list, splash screen, and in-game menu directly via PengVIn's Vulkan overlay.
 - **Host Network & OBS Bridge (`chaos-vi-bridge`)** — runs outside PengVIn's `CLONE_NEWNET` network sandbox (via PengVIn's `ProgramsApi` with `network = true`) to relay:
   - **OBS Game Capture (`obs-vkcapture`)** — forwards `@/com/obsproject/vkcapture` + Vulkan DMA-BUF file descriptors (`SCM_RIGHTS`) across the network namespace boundary.
@@ -66,8 +66,8 @@ tar -xzf chaos-vi-linux-x86_64.tar.gz -C ~/.local/share/PengVIn/mods
 - `src/lib.rs` — Rust PengVIn Mod ABI v1 entry point (`declare_mod!`) and host bridge lifecycle manager.
 - `build.rs` — Compiles Lua 5.4.7 (as C++), `miniaudio` + `stb_vorbis`, `chaos_vi.cpp`, `vh_host.cpp`, and `bridge_game.cpp` into `libchaos_vi.so`.
 - `port/` — Linux / PengVIn port layer, ViceHook host shim (`vh_host.cpp`), Win32/VK compatibility headers, Chaos VI core (`chaos_vi.cpp`), Owncast client (`owncast.inc`), Lua pack loader (`lua_packs.inc`), and network bridge (`chaos_vi_bridge.c`, `bridge_game.cpp`).
-- `effects/` — Lua effect packs (`Chaos VI/` with 128 effects).
-- `data/` — GTA VI native table (`lua_natives.inc`) and vehicle/ped/weapon/outfit catalog `.inc` tables.
+- `effects/` — Lua effect packs (`Chaos VI/` and `ChaosModV Classics/`).
+- `data/` — native table (`lua_natives.inc`) and vehicle/ped/weapon/outfit catalog `.inc` tables.
 - `vendor/` — Vendored Lua 5.4.7 (`lua/`) and audio library (`audio-lib/`).
 - `sdk/` — Vendored PengVIn Mod SDK (`pengvin-mod/`) and Linux ViceHook headers (`vicehook/inc/`).
 - `mod.toml` — PengVIn mod manifest (`network = true` required for `chaos-vi-bridge`).

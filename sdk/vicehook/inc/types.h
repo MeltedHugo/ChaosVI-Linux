@@ -1,4 +1,4 @@
-// ViceHook SDK: value types of the GTA VI script VM.
+// ViceHook SDK: value types of the script VM.
 //
 // Every native argument and result is made of 8-byte cells. Entities are
 // 16-byte script references and a Vector3 is x,y packed in one cell and z in

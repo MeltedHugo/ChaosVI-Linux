@@ -37,7 +37,7 @@ SOFTWARE.
 ## ViceHook SDK (MIT)
 
 `sdk/vicehook` is ViceHook's plugin SDK, included unchanged. Its own notice is
-[`sdk/vicehook/NOTICE.md`](sdk/vicehook/NOTICE.md): `natives.h` is adapted from the GTA VI NativeDB of
+[`sdk/vicehook/NOTICE.md`](sdk/vicehook/NOTICE.md): `natives.h` is adapted from the NativeDB of
 ScriptHook VI, licensed CC BY 4.0.
 
 ```
@@ -142,5 +142,5 @@ The TikTok bridge installs and uses the TikTokLive Python library by Isaac Kogan
 
 ## The game
 
-Chaos VI contains no game code, data or assets. GTA VI is a trademark of Take-Two Interactive. This project is not
+Chaos VI contains no game code, data or assets. This project is not
 affiliated with Rockstar Games or Take-Two Interactive.
