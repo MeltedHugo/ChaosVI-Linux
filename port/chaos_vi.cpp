@@ -2619,12 +2619,17 @@ void tick(double) {
     if (!g_held) {
         g_saved = *m;
         g_held = true;
+        char msg[96];
+        snprintf(msg, sizeof msg, "chaos: First Person: saved view mode %u", g_saved);
+        logLine(msg);
     }
+    PAD::DISABLE_CONTROL_ACTION(0, joaat("INPUT_NEXT_CAMERA"), TRUE);
+    PAD::DISABLE_CONTROL_ACTION(0, joaat("INPUT_VEH_CIN_CAM"), TRUE);
     if (*m != kFirstPerson) *m = kFirstPerson;
 }
 void stop() {
     uint32_t* m = mode();
-    if (m && g_held && *m == kFirstPerson && g_saved != kFirstPerson) *m = g_saved;
+    if (m && g_held && g_saved != kFirstPerson) *m = g_saved;
     g_held = false;
 }
 }  // namespace fp
