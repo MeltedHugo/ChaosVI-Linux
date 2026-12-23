@@ -934,6 +934,7 @@ struct Falling {
     bool driven = false;  // carried down by the script, frame by frame (v0.10.8)
     float vz = 0.f, floorZ = 0.f;
     double lastT = 0;
+    float vx = 0.f, vy = 0.f, rx = 0.f, ry = 0.f, rz = 0.f, vr = 0.f;
 };
 std::vector<Falling> g_falling;
 
@@ -950,19 +951,25 @@ void fallTick() {
         Falling& f = g_falling[i];
         bool done = !exists(f.e) || g_now > f.until;
         if (!done && f.driven) {
-            // Falling under gravity, moved by the script: the height each frame, until it's on the floor.
+            // Falling under gravity, moved by the script with tumble until floor contact, then handed to physics with momentum.
             const Vector3 at = coords(f.e);
             const float dt = float(std::min(0.1, std::max(0.0, g_now - f.lastT)));
             f.lastT = g_now;
-            f.vz = std::min(40.f, f.vz + 9.8f * dt);
-            const float rest = f.floorZ + modelBase(f.key) + 0.05f, z = at.z - f.vz * dt;
+            f.vz = std::min(40.f, f.vz + 12.0f * dt);
+            const float rest = f.floorZ + modelBase(f.key) + 0.10f;
+            const float x = at.x + f.vx * dt, y = at.y + f.vy * dt, z = at.z - f.vz * dt;
+            if (!f.ped && f.vr != 0.f) {
+                f.rx += f.vr * dt;
+                f.ry += f.vr * 0.7f * dt;
+                ENTITY::SET_ENTITY_ROTATION(f.e, vec(f.rx, f.ry, f.rz), 2, TRUE);
+            }
             if (z > rest) {
-                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(f.e, vec(at.x, at.y, z), FALSE, FALSE, FALSE, -1.0f);
+                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(f.e, vec(x, y, z), FALSE, FALSE, FALSE, -1.0f);
             } else {
-                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(f.e, vec(at.x, at.y, rest), FALSE, FALSE, FALSE, -1.0f);
-                if (!f.ped) VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(f.e, FALSE, 0, FALSE);
+                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(f.e, vec(x, y, rest), FALSE, FALSE, FALSE, -1.0f);
                 wakeDrop(f.e);
-                ENTITY::SET_ENTITY_VELOCITY(f.e, vec(0.f, 0.f, -5.f));  // a thud, where the game's physics takes it
+                ENTITY::SET_ENTITY_VELOCITY(f.e, vec(f.vx, f.vy, -std::max(10.f, f.vz * 0.75f)));
+                if (!f.ped) ENTITY::APPLY_FORCE_TO_ENTITY(f.e, 1, vec(f.vx * 0.35f, f.vy * 0.35f, -3.f), vec(0.4f, 0.3f, 0.f), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
                 ++f.r->setDown;
                 done = true;
             }
@@ -971,25 +978,26 @@ void fallTick() {
             if (at.z < f.lastZ - 0.05f) {
                 f.lastZ = at.z;
                 f.moved = g_now;
-            } else if (g_now - f.moved > 0.35) {  // not going down: landed, or hanging
+            } else if (g_now - f.moved > 0.55) {  // not going down: landed, or hanging
                 Vector3 hit{};
                 const bool floor = probe(at, vec(at.x, at.y, at.z - 150.f), f.e, &hit);
                 const float base = modelBase(f.key);
                 if (!floor || at.z - hit.z < base + 1.0f) {
                     done = true;  // down (or nothing under it, as over water: left to the game)
-                } else if (false && f.ped && !f.r->animals && PED::IS_PED_HUMAN(f.e) && ++f.tries <= 2) {
-                    if (f.tries == 1) ++f.r->hung;
-                    wakeDrop(f.e);
-                    TASK::TASK_KNOCKED_OUT(f.e, 0, FALSE);
-                    ENTITY::SET_ENTITY_VELOCITY(f.e, vec(0.f, 0.f, -12.f));
-                    f.moved = g_now;
                 } else {
                     if (!f.ped || f.r->animals) ++f.r->hung;
                     f.driven = true;
-                    f.vz = 4.f;
+                    f.vz = 6.f;
                     f.floorZ = hit.z;
                     f.lastT = g_now;
                     f.until = g_now + 8.0;
+                    if (!f.ped) {
+                        const Vector3 r0 = ENTITY::GET_ENTITY_ROTATION(f.e, 2);
+                        f.rx = r0.x; f.ry = r0.y; f.rz = r0.z;
+                        f.vr = frand(-2.5f, 2.5f);
+                        f.vx = frand(-4.0f, 4.0f);
+                        f.vy = frand(-4.0f, 4.0f);
+                    }
                 }
             }
         }
@@ -1141,7 +1149,13 @@ void KEROSENE_CALL rainJob(void* user) {
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, at, FALSE, FALSE, FALSE, -1.0f);  // in case the game moved it
         if (nativeExists(kLoadCollisionFlag)) vh::invoke<void>(kLoadCollisionFlag, e, TRUE);
         wakeDrop(e);
-        ENTITY::SET_ENTITY_VELOCITY(e, vec(0.f, 0.f, -12.f));
+        if (!r->peds) {
+            const float dvx = frand(-3.5f, 3.5f), dvy = frand(-3.5f, 3.5f);
+            ENTITY::SET_ENTITY_VELOCITY(e, vec(dvx, dvy, -15.f));
+            ENTITY::APPLY_FORCE_TO_ENTITY(e, 1, vec(dvx * 0.4f, dvy * 0.4f, -4.f), vec(0.4f, 0.3f, 0.f), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
+        } else {
+            ENTITY::SET_ENTITY_VELOCITY(e, vec(0.f, 0.f, -12.f));
+        }
         g_falling.push_back({e, key, r, r->peds, at.z, g_now, g_now + 15.0, 0});
         r->made.push_back(e);
         while (int(r->made.size()) > kRainKeep) {
