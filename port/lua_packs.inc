@@ -698,6 +698,22 @@ int cRemove(lua_State* s) {
     dropEntity(toEntity(s, 1), true);
     return 0;
 }
+int cRelease(lua_State* s) {
+    dropEntity(toEntity(s, 1), false);
+    return 0;
+}
+int cDrawRect(lua_State* s) {
+    drawRect(float(luaL_checknumber(s, 1)), float(luaL_checknumber(s, 2)),
+             float(luaL_checknumber(s, 3)), float(luaL_checknumber(s, 4)),
+             uint32_t(luaL_checkinteger(s, 5)));
+    return 0;
+}
+int cDrawText(lua_State* s) {
+    drawText(luaL_checkstring(s, 1), float(luaL_checknumber(s, 2)), float(luaL_checknumber(s, 3)),
+             float(luaL_optnumber(s, 4, 0.025)), uint32_t(luaL_optinteger(s, 5, 0xFFFFFFFFu)),
+             int(luaL_optinteger(s, 6, 1)));
+    return 0;
+}
 // ---- v0.14.0: helpers for the built-in effects (and any pack) ----
 // ---- v0.14.2: teleports, the ground, and the effect list ----
 // chaos.teleport(pos, {heading=, name=, mode=}) -> started: you (and the vehicle you're in) to pos, landed safely on
@@ -1136,7 +1152,9 @@ void open() {
     static const luaL_Reg api[] = {{"effect", cEffect}, {"wait", cWait}, {"run", cRun}, {"player", cPlayer}, {"vehicle", cVehicle},
                                    {"coords", cCoords}, {"vec", cVec}, {"nearbyPeds", cNearbyPeds}, {"nearbyVehicles", cNearbyVehicles},
                                    {"notify", cNotify}, {"log", cLog}, {"joaat", cJoaat}, {"modelKey", cModelKey}, {"now", cNow},
-                                   {"push", cPush}, {"remove", cRemove}, {"spawnVehicle", cSpawnVehicle}, {"spawnPed", cSpawnPed},
+                                   {"push", cPush}, {"remove", cRemove}, {"release", cRelease},
+                                   {"drawRect", cDrawRect}, {"drawText", cDrawText},
+                                   {"spawnVehicle", cSpawnVehicle}, {"spawnPed", cSpawnPed},
                                    {"spawnObject", cSpawnObject}, {"mover", cMover}, {"pedsWide", cPedsWide},
                                    {"vehiclesWide", cVehiclesWide}, {"objects", cObjects}, {"canScan", cCanScan}, {"setWeather", cSetWeather},
                                    {"clearWeather", cClearWeather}, {"gravity", cGravity}, {"canScale", cCanScale},
