@@ -4029,7 +4029,7 @@ std::vector<Ped> pedsWide(float radius, size_t max) {
 }
 #include "diag.inc"
 constexpr uint32_t kHeadCtl = 0x0B8484E2;
-constexpr float kBigHead = 1.5f, kSmallHead = -0.5f;
+constexpr float kBigHead = 2.2f, kSmallHead = -0.5f;
 enum HeadKind { HEAD_BIG, HEAD_SMALL, HEAD_WEIRD };
 struct BigHead { bool on = false; uint64_t store = 0; float old = 0.f; int kind = HEAD_BIG; double t0 = 0, next = 0; float last = -9.f; int slot = -1; Ped ped; } g_bigHead;
 int headSlot(uint64_t s) {
@@ -4090,14 +4090,22 @@ void bigHeadStart() { headStart(HEAD_BIG); }
 void bigHeadTick(double) {
     if (!g_bigHead.on || g_now < g_bigHead.next) return;
     const bool weird = g_bigHead.kind == HEAD_WEIRD;
-    g_bigHead.next = g_now + (weird ? 1.0 / 3.0 : 5.0);
-    if (!(self() == g_bigHead.ped)) return;  // another character now: left alone
+    g_bigHead.next = g_now + (weird ? 0.1 : 0.05);
+    if (!(self() == g_bigHead.ped) || g_bigHead.slot < 0 || !g_bigHead.store) {
+        const uint64_t s = diag::storeOf(diag::myPed());
+        if (!s) return;
+        g_bigHead.ped = self();
+        g_bigHead.store = s;
+        g_bigHead.slot = headSlot(s);
+        if (g_bigHead.slot < 0) return;
+        if (!headValue(s, g_bigHead.slot, &g_bigHead.old)) g_bigHead.old = 0.f;
+    }
     const uint64_t s = g_bigHead.store;
     if (!weird) {
         const float want = g_bigHead.kind == HEAD_SMALL ? kSmallHead : kBigHead;
         float cur = want;
         const bool read = headValue(s, g_bigHead.slot, &cur);
-        if (read && std::fabs(cur - want) > 0.01f) {
+        if (!read || std::fabs(cur - want) > 0.01f) {
             const double t0 = perf::ms();
             diag::guardedSet(s, kHeadCtl, want);
             const double took = perf::ms() - t0;
