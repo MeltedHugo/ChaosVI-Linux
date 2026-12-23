@@ -3737,10 +3737,9 @@ const char* put(const Vehicle& v, const Car& c, uint32_t slot, uint32_t item, in
 struct Upgrade { bool on = false, busy = false; std::vector<Vehicle> done; double next = 0; int cars = 0; } g_upg;
 // Applies one of the vehicle's own game-authored shop/traffic presets atomically via _APPLY_VEHICLE_PRESET_BY_HASH
 // rather than stripping and refitting dozens of raw mod slots across frames (which can leave null drawables mid-render).
-int upgradeCar(const Vehicle& v, bool mine) {
+int upgradeCar(const Vehicle& v) {
     if (!exists(v) || ENTITY::IS_ENTITY_DEAD(v) || !nativeExists(kApplyPreset)) return 0;
     const bool owned = ENTITY::IS_ENTITY_A_MISSION_ENTITY(v) && std::find(g_swapMade.begin(), g_swapMade.end(), v) == g_swapMade.end();
-    if (owned && !mine) return 0;
     const CarModel* c = carByKey(vh::invoke<uint64_t>(kGetEntityModel, v));
     const uint32_t preset = c ? randomPreset(*c) : 0;
     if (!preset) return 0;
@@ -3762,7 +3761,7 @@ void KEROSENE_CALL upgradeJob(void* user) {
     for (const Vehicle& v : list) {
         if (!mine && (!g_upg.on || std::find(g_upg.done.begin(), g_upg.done.end(), v) != g_upg.done.end())) continue;
         if (!mine) g_upg.done.push_back(v);
-        cars += upgradeCar(v, mine);
+        cars += upgradeCar(v);
         WAIT(0);
     }
     g_upg.cars += cars;
@@ -3833,10 +3832,7 @@ void KEROSENE_CALL liftJob(void*) {
         if (std::find(g_lift.tried.begin(), g_lift.tried.end(), v) != g_lift.tried.end()) continue;
         g_lift.tried.push_back(v);
         vparts::Car c;
-        if (!exists(v) || ENTITY::IS_ENTITY_DEAD(v)) continue;
-        const bool owned = ENTITY::IS_ENTITY_A_MISSION_ENTITY(v) && std::find(g_swapMade.begin(), g_swapMade.end(), v) == g_swapMade.end();
-        if (owned && v != myVehicle()) continue;
-        if (!vparts::carOf(v, &c)) continue;
+        if (!exists(v) || ENTITY::IS_ENTITY_DEAD(v) || !vparts::carOf(v, &c)) continue;
         Lifted l{v, {}};
         for (const auto& t : g_lift.targets) {
             const int64_t cur = vparts::itemIn(c, t.first);
