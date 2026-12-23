@@ -1,7 +1,7 @@
 name = "Chaos VI"
 version = "0.15.0"
 author = "Ghostdudes (PengVIn Linux port)"
-description = "Chaos VI mod with 150 Lua effects, Twitch/Owncast/TikTok voting, and OBS browser overlay. Ctrl+L toggles Chaos, Ctrl+. opens menu, Ctrl+, opens effect list."
+description = "Chaos VI mod with 148 Lua effects, Twitch/Owncast/TikTok voting, and OBS browser overlay. Ctrl+L toggles Chaos, Ctrl+. opens menu, Ctrl+, opens effect list."
 library = "libchaos_vi.so"
 enabled = true
 network = true
