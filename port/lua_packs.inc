@@ -614,8 +614,9 @@ int cThrow(lua_State* s) {
 int cKnockedOut(lua_State* s) { return pushBool(s, g_ko.on); }
 int cKnockOut(lua_State* s) {
     if (inVehicle() || g_ko.on || !exists(self())) return pushBool(s, false);
+    const double minSecs = luaL_optnumber(s, 1, 0.0);
     TASK::CLEAR_PED_TASKS_IMMEDIATELY(self(), FALSE, FALSE);
-    knockOut();
+    knockOut(minSecs);
     return pushBool(s, true);
 }
 int cGodMode(lua_State* s) {

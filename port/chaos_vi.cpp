@@ -393,6 +393,7 @@ struct Knockout {
     double sent;     // v0.14.9: when the get-up was sent (0: not yet); you're up once you're no longer a ragdoll
     bool hard;       // the instant get-up was sent too
     double still;    // since when you've been nearly still (0: moving)
+    double minUntil; // optional minimum ragdoll time (used by Ragdoll effect)
 };
 Knockout g_ko{};
 constexpr double kKoAfterLanding = 0.4;
@@ -403,7 +404,7 @@ bool wantsUp() {  // you're trying to move: a stick pushed or a move, jump or sp
     return std::fabs(PAD::GET_CONTROL_NORMAL(0, lr)) > 0.4f || std::fabs(PAD::GET_CONTROL_NORMAL(0, ud)) > 0.4f ||
            PAD::IS_CONTROL_PRESSED(0, jump) || PAD::IS_CONTROL_PRESSED(0, sprint);
 }
-void knockOut() {
+void knockOut(double minSecs = 0.0) {
     const Ped me = self();
     if (!exists(me) || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
     if (!g_ko.on) g_ko.hp = ENTITY::GET_ENTITY_HEALTH(me);
@@ -413,6 +414,7 @@ void knockOut() {
     g_ko.sent = 0;
     g_ko.hard = false;
     g_ko.still = 0;
+    g_ko.minUntil = minSecs > 0.0 ? g_now + minSecs : 0.0;
     PED::SET_PED_CAN_RAGDOLL(me, TRUE);
     TASK::TASK_KNOCKED_OUT(me, 0, FALSE);
 }
@@ -425,14 +427,15 @@ void koTick() {
     if (alive && ENTITY::GET_ENTITY_SPEED(me) < 1.0f) {
         if (g_ko.still == 0) g_ko.still = g_now;
     } else g_ko.still = 0;
-    const bool rested = g_ko.still > 0 && g_now - g_ko.still >= 0.3 && g_now - g_ko.from > 0.5;
+    const bool minDone = g_now >= g_ko.minUntil;
+    const bool rested = minDone && g_ko.still > 0 && g_now - g_ko.still >= 0.3 && g_now - g_ko.from > 0.5;
     if (g_ko.getUp == 0 && !g_fly.on && !g_selfAirborne && (rested || g_now - g_ko.from > 15.0)) {
         g_ko.getUp = g_now + kKoAfterLanding;
         char m[96];
         snprintf(m, sizeof m, "chaos: ko: landed %.1f s after the knockout", g_now - g_ko.from);
         logLine(m);
     }
-    if (g_ko.getUp > 0 && g_now < g_ko.getUp && alive && wantsUp()) g_ko.getUp = g_now;
+    if (minDone && g_ko.getUp > 0 && g_now < g_ko.getUp && alive && wantsUp()) g_ko.getUp = g_now;
     if (alive && g_now - g_ko.from < 25.0 && (g_ko.getUp == 0 || g_now < g_ko.getUp)) return;
     // v0.14.9 (trace, 2026-12-20: the get-up sent mid-air did nothing, and you then lay there until the game's own
     // knockout ended, ~15 s; on the ground CLEAR_PED_TASKS didn't end it either, CLEAR_PED_TASKS_IMMEDIATELY did):
