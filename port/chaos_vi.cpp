@@ -4507,7 +4507,8 @@ bool armPed(const Ped& p, uint32_t w) {
     }
     if (!exists(p) || !WEAPON::IS_PED_CARRYING_WEAPON(p, w)) return false;
     fullAmmo(p, w);
-    WEAPON::SET_CURRENT_PED_WEAPON(p, w, TRUE, 0, FALSE, FALSE, 0);
+    WEAPON::SET_PED_INFINITE_AMMO(p, TRUE, w);
+    WEAPON::SET_CURRENT_PED_WEAPON(p, w, TRUE, 0, TRUE, FALSE, 0);
     return true;
 }
 bool giveRandomGun(const Ped& p) {
@@ -4517,8 +4518,8 @@ bool giveRandomGun(const Ped& p) {
     return armPed(p, pool[size_t(rnd()) % pool.size()]);
 }
 
-// ---- Grenade Launchers For Everyone (v0.10.31): you and up to 30 people within 60 m get a grenade launcher in their hands
-// (the game's Compact Grenade Launcher, else its Rotary one), with full ammo. Instant; worker fiber.
+// ---- Grenade Launchers For Everyone (v0.10.31): you and nearby peds (on-foot prioritized, no forced aggression) get
+// a grenade launcher with ammo; peds only use them if they choose to fight on their own.
 bool g_glBusy = false;
 void KEROSENE_CALL launchersJob(void*) {
     struct Done { ~Done() { g_glBusy = false; } } done;
@@ -4536,9 +4537,18 @@ void KEROSENE_CALL launchersJob(void*) {
         w = 0x7115D13Au;
         logLine(("chaos: Grenade Launchers: the game's weapon check took none (" + tried + "): trying the GLR40 anyway").c_str());
     }
-    std::vector<Ped> who{self()};
-    for (const Ped& p : pedsWide(150.f, 80))  // v0.13.0 ("increase its radius"): 150 m, up to 80 (was 60 m, 30)
-        if (p != self() && PED::IS_PED_HUMAN(p) && !ENTITY::IS_ENTITY_DEAD(p) && ENTITY::GET_ENTITY_HEALTH(p) > 20) who.push_back(p);
+    std::vector<Ped> who{self()}, inVeh;
+    for (const Ped& p : pedsWide(150.f, 80)) {
+        if (p == self() || !PED::IS_PED_HUMAN(p) || ENTITY::IS_ENTITY_DEAD(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) ||
+            ENTITY::GET_ENTITY_HEALTH(p) <= 20)
+            continue;
+        if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) inVeh.push_back(p);
+        else who.push_back(p);
+    }
+    for (const Ped& p : inVeh) {
+        if (who.size() >= 81) break;
+        who.push_back(p);
+    }
     int got = 0;
     bool mine = false;
     for (size_t i = 0; i < who.size(); ++i)
