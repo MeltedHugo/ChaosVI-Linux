@@ -20,8 +20,9 @@ A native Linux port of **Chaos VI** (originally by **Ghostdudes**), with custom 
 - **`Ctrl + L`** — Toggle Chaos Mode on/off
 - **`Ctrl + .`** — Open Chaos VI menu
 - **`Ctrl + ,`** — Open searchable Effect List
+- *(Unbound by default)* — Pause / Resume Chaos, Trigger Random Effect
 
-*(All hotkeys can be rebound in-game under **Chaos VI Settings → Hotkeys** or in `ChaosVI.ini`.)*
+*(All five global hotkeys are registered with **PengVIn → Hotkeys** and can be rebound to any keyboard or gamepad chord there; existing `ChaosVI.ini` hotkey overrides migrate automatically as defaults. Individual per-effect keys can still be set in-game under **Chaos VI Settings → Hotkeys → Effect Hotkeys**.)*
 
 ## Quick Install (Prebuilt Release)
 
@@ -32,7 +33,7 @@ mkdir -p ~/.local/share/PengVIn/mods
 tar -xzf chaos-vi-linux-x86_64.tar.gz -C ~/.local/share/PengVIn/mods
 ```
 
-*(Updating an existing install keeps your `ChaosVI.ini` settings intact.)*
+*(Enable **Chaos VI** in PengVIn after extracting — packaged `mod.toml` files default to `enabled = false`. User settings (`ChaosVI.ini`), pack data, and Workshop downloads are stored in PengVIn's persistent mod data folder.)*
 
 ## Building & Installing from Source
 
@@ -59,7 +60,7 @@ tar -xzf chaos-vi-linux-x86_64.tar.gz -C ~/.local/share/PengVIn/mods
 - **Owncast Voting (Remote VPS):**
   1. Open the Chaos VI menu (`Ctrl + .`) → **Voting**, turn on **Owncast Voting**, and set **Owncast URL** (e.g. `https://stream.example.com`).
   2. For public Owncast chat, leave **Owncast Token** blank — Chaos VI automatically registers a guest session (`POST /api/chat/register`) and reads live votes over WebSocket (`wss://<host>/ws`).
-  3. If your Owncast server requires chat authentication (or you prefer polling the Integration API), paste an Integration Access Token (`HAS_ADMIN_ACCESS` from Owncast Admin → *Integrations → Access Tokens*) into **Owncast Token** (masked in the menu) or set `Chaos VI/Owncast Token=...` in `~/.local/share/PengVIn/mods/chaos-vi/ChaosVI.ini`.
+  3. If your Owncast server requires chat authentication (or you prefer polling the Integration API), paste an Integration Access Token (`HAS_ADMIN_ACCESS` from Owncast Admin → *Integrations → Access Tokens*) into **Owncast Token** (masked in the menu) or set `Chaos VI/Owncast Token=...` in `ChaosVI.ini` (inside PengVIn's mod data directory).
 
 ## Project Structure
 

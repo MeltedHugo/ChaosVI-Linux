@@ -70,7 +70,14 @@ if [[ "$LUA_ONLY" -eq 0 ]]; then
 fi
 
 echo "==> Syncing mod.toml and Lua effects to $MOD_DIR..."
+WAS_ENABLED=0
+if [[ -f "$MOD_DIR/mod.toml" ]] && grep -q '^enabled = true' "$MOD_DIR/mod.toml"; then
+    WAS_ENABLED=1
+fi
 install -m 644 "$ROOT/mod.toml" "$MOD_DIR/mod.toml"
+if [[ "$WAS_ENABLED" -eq 1 ]]; then
+    sed -i 's/^enabled = false$/enabled = true/' "$MOD_DIR/mod.toml"
+fi
 for pack_dir in "$ROOT/effects"/*/; do
     [[ -d "$pack_dir" ]] || continue
     pack_name="$(basename "$pack_dir")"
