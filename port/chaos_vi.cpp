@@ -348,6 +348,10 @@ bool floorUnder(Vector3 at, float top, const Entity& ignore, float* z) {
 // Effect state
 // ---------------------------------------------------------------------------------------------------------------
 
+bool inCutscene();
+int seatIn(const Ped& p, const Vehicle& v);
+extern std::vector<Entity> g_swapMade;
+
 // ---- Safe landing: you take no damage until you've landed (ejector seat, yeets, gravity jumps)
 bool g_godOn = false;    // the God Mode effect is running: leave invincibility alone
 double g_safeFrom = -1;  // when the safe spell started (re-armed on landing); -1: off
@@ -406,7 +410,7 @@ bool wantsUp() {  // you're trying to move: a stick pushed or a move, jump or sp
 }
 void knockOut(double minSecs = 0.0) {
     const Ped me = self();
-    if (!exists(me) || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
+    if (!exists(me) || PED::IS_PED_DEAD_OR_DYING(me, TRUE) || inCutscene()) return;
     if (!g_ko.on) g_ko.hp = ENTITY::GET_ENTITY_HEALTH(me);
     g_ko.on = true;
     g_ko.getUp = 0;
@@ -585,7 +589,7 @@ void throwTick() {
 // You, thrown at v as a ragdoll, safe until you land (a ragdoll already, as after Ragdoll: thrown as you are).
 void throwMe(Vector3 v) {
     const Ped me = self();
-    if (!exists(me)) return;
+    if (!exists(me) || inCutscene()) return;
     if (!(g_ko.on && PED::IS_PED_RAGDOLL(me))) {
         TASK::CLEAR_PED_TASKS_IMMEDIATELY(me, FALSE, FALSE);  // out of whatever you were doing, as the ejector does
         knockOut();
@@ -598,7 +602,7 @@ void throwMe(Vector3 v) {
 }
 // An NPC knocked down and thrown (Peds Go Flying).
 void throwPed(const Ped& p, Vector3 v) {
-    if (!exists(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || PED::IS_PED_A_PLAYER(p)) return;
+    if (!exists(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || PED::IS_PED_A_PLAYER(p) || ENTITY::IS_ENTITY_A_MISSION_ENTITY(p)) return;
     const int hp = ENTITY::GET_ENTITY_HEALTH(p);
     PED::SET_PED_CAN_RAGDOLL(p, TRUE);
     TASK::TASK_KNOCKED_OUT(p, 0, FALSE);
@@ -731,8 +735,11 @@ void giveLoadout(Ped p, int index) {
 double g_ejectFrom = -1;
 Vehicle g_ejectVeh;
 void ejectStart() {
+    if (inCutscene()) return;
     const Vehicle v = myVehicle();
     if (!exists(v)) return;
+    const bool owned = ENTITY::IS_ENTITY_A_MISSION_ENTITY(v) && std::find(g_swapMade.begin(), g_swapMade.end(), v) == g_swapMade.end();
+    if (owned && seatIn(self(), v) != -1) return;
     const Ped me = self();
     const Vector3 seat = coords(me);
     ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(me, v, TRUE);
@@ -1331,6 +1338,10 @@ std::string g_swapWhy;  // why the last try didn't work
 int g_cleanGen = 0;     // Clean Up Chaos counts up: a swap still trying stops
 SwapResult swapTry(const CarModel* forced) {
     const char* what = forced ? forced->title : "Random Vehicle";
+    if (inCutscene()) {
+        g_swapWhy = "cutscene in progress";
+        return SWAP_RETRY;
+    }
     // Any vehicle Kerosene lists but trailers and trains (nothing to sit in, or nothing to drive it on).
     uint64_t key = 0;
     const CarModel* car = nullptr;
@@ -1360,6 +1371,17 @@ SwapResult swapTry(const CarModel* forced) {
     if (onFoot ? !onFootSwapOk() : !exists(cur)) {  // died, or the car went, while it loaded
         vh::invoke<void>(kModelNoLongerNeeded, key);
         return SWAP_DONE;
+    }
+    if (inCutscene()) {
+        vh::invoke<void>(kModelNoLongerNeeded, key);
+        g_swapWhy = "cutscene in progress";
+        return SWAP_RETRY;
+    }
+    if (!onFoot && ENTITY::IS_ENTITY_A_MISSION_ENTITY(cur) &&
+        std::find(g_swapMade.begin(), g_swapMade.end(), cur) == g_swapMade.end() && seatIn(self(), cur) != -1) {
+        vh::invoke<void>(kModelNoLongerNeeded, key);
+        g_swapWhy = "riding as passenger in a mission vehicle";
+        return SWAP_RETRY;
     }
     if (onFoot && footBusy()) {
         vh::invoke<void>(kModelNoLongerNeeded, key);
@@ -1546,12 +1568,15 @@ void boomStart() {
 bool g_removeBusy = false;
 void KEROSENE_CALL removeJob(void*) {
     struct Done { ~Done() { g_removeBusy = false; } } done;
+    if (inCutscene()) return;
     const Vehicle v = myVehicle();
     if (!exists(v)) return;
+    const bool ownedPre = ENTITY::IS_ENTITY_A_MISSION_ENTITY(v) && std::find(g_swapMade.begin(), g_swapMade.end(), v) == g_swapMade.end();
+    if (ownedPre && seatIn(self(), v) != -1) return;
     const Vector3 a = coords(v);
     const double t = g_now;
     WAIT(0);
-    if (!exists(v) || myVehicle() != v) return;
+    if (inCutscene() || !exists(v) || myVehicle() != v) return;
     const double dt = g_now - t;
     const Vector3 b = coords(v);
     const float k = dt > 0.0001 ? float(1.0 / dt) : 0.f;
@@ -2629,6 +2654,7 @@ void tick(double) {
         snprintf(msg, sizeof msg, "chaos: First Person: saved view mode %u", g_saved);
         logLine(msg);
     }
+    if (inCutscene()) return;
     PAD::DISABLE_CONTROL_ACTION(0, joaat("INPUT_NEXT_CAMERA"), TRUE);
     PAD::DISABLE_CONTROL_ACTION(0, joaat("INPUT_VEH_CIN_CAM"), TRUE);
     if (*m != kFirstPerson) *m = kFirstPerson;
@@ -2647,8 +2673,11 @@ void stop() {
 struct Lock { Vehicle v; int seat = -1, was = 1; bool on = false; } g_lock;
 void lockStart() {
     g_lock = Lock{};
+    if (inCutscene()) return;
     const Vehicle v = myVehicle();
     if (!exists(v)) return;
+    const bool owned = ENTITY::IS_ENTITY_A_MISSION_ENTITY(v) && std::find(g_swapMade.begin(), g_swapMade.end(), v) == g_swapMade.end();
+    if (owned && seatIn(self(), v) != -1) return;
     g_lock.v = v;
     g_lock.seat = std::max(-1, seatIn(self(), v));
     g_lock.was = VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS(v);
@@ -2669,6 +2698,7 @@ void lockTick(double) {
         g_lock.on = false;
         return;
     }
+    if (inCutscene()) return;
     PAD::DISABLE_CONTROL_ACTION(0, joaat("INPUT_VEH_EXIT"), TRUE);
     if (!PED::IS_PED_IN_VEHICLE(self(), v, FALSE, FALSE, FALSE)) {
         const int seat = exists(VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, g_lock.seat)) ? -2 : g_lock.seat;  // taken: any free seat
@@ -3504,8 +3534,11 @@ void beep(int hz) {
 // on, a countdown on screen, then it blows. Instant in the list; the fuse runs on its own (Clean Up Chaos defuses it).
 struct Bomb { Vehicle v; double at = 0, nextBeep = 0; bool on = false; } g_bomb;
 void bombStart() {
+    if (inCutscene()) return;
     const Vehicle v = myVehicle();
     if (!exists(v)) return;
+    const bool owned = ENTITY::IS_ENTITY_A_MISSION_ENTITY(v) && std::find(g_swapMade.begin(), g_swapMade.end(), v) == g_swapMade.end();
+    if (owned && seatIn(self(), v) != -1) return;
     g_bomb.v = v;
     g_bomb.at = g_now + 5.0;
     g_bomb.nextBeep = g_now;
@@ -5057,10 +5090,21 @@ bool isTeleportEffect(const Effect& e) {
     if (e.name && strstr(e.name, "Teleport") != nullptr) return true;
     return false;
 }
+bool isCutsceneDisruptive(const Effect& e) {
+    if (isTeleportEffect(e) || !e.name) return true;
+    static const char* const kBlocked[] = {
+        "Boomazoom", "Random Vehicle", "Remove Current Vehicle", "Detonate Current Vehicle",
+        "Ejector Seat", "Teleport Into Nearby Vehicle", "Musical Chairs", "Locked In",
+        "Yeet", "Sideways Yeet", "Ragdoll"
+    };
+    for (const char* n : kBlocked)
+        if (strcmp(e.name, n) == 0) return true;
+    return false;
+}
 bool canStart(int i) {
     const Effect& e = kEffects[i];
     if (g_noChaos && !isMeta(i)) return false;  // No Chaos: nothing at all
-    if (inCutscene() && isTeleportEffect(e)) return false;
+    if (inCutscene() && isCutsceneDisruptive(e)) return false;
     return true;
 }
 
@@ -6104,6 +6148,16 @@ void KEROSENE_CALL onTick(void*, double dt) {
     if (g_chatWanted) ensureThread(g_chatRunning, chatThread);
     if (g_owncastWanted) ensureThread(g_owncastRunning, owncastThread);
     if (g_srvWanted) ensureThread(g_srvRunning, srvThread);
+    const int gt = MISC::GET_GAME_TIMER();
+    static int g_lastGameTimer = -1;
+    static double g_gtStallSince = -1.0;
+    if (g_lastGameTimer < 0 || gt != g_lastGameTimer) {
+        g_lastGameTimer = gt;
+        g_gtStallSince = -1.0;
+    } else if (dt > 0.0 && g_gtStallSince < 0.0) {
+        g_gtStallSince = g_now;
+    }
+    const bool gameMenuPaused = g_gtStallSince >= 0.0 && (g_now - g_gtStallSince) >= 0.12;
     bool inTransition = false;
     if (g_failSafety) {
         const bool noPlayer = !exists(self());
@@ -6116,7 +6170,15 @@ void KEROSENE_CALL onTick(void*, double dt) {
             if (!g_safetyHold) {
                 g_safetyHold = true;
                 const bool wasPaused = g_paused;
-                const bool hadWork = !g_active.empty() || g_gravOn || g_fly.on || g_ko.on || !g_tankCrews.empty();
+                const bool hadWork = !g_active.empty() || g_gravOn || g_fly.on || g_ko.on || !g_tankCrews.empty() ||
+                                     g_pee.on || g_peeBody.active || g_swapBusy || g_removeBusy || g_bomb.on;
+                ++g_cleanGen;
+                g_fly.on = false;
+                safeEnd();
+                g_ko.on = false;
+                g_thrown.clear();
+                g_selfAirborne = false;
+                g_bomb.on = false;
                 luapk::stopAllCos();
                 stopAll();
                 clearTanks();
@@ -6126,29 +6188,23 @@ void KEROSENE_CALL onTick(void*, double dt) {
             }
             inTransition = true;
         } else if (g_safetyHold) {
-            if (g_safetyClearSince < 0.0) g_safetyClearSince = g_now;
-            if (g_now - g_safetyClearSince < 2.0) {
+            if (gameMenuPaused) {
                 inTransition = true;
             } else {
-                g_safetyHold = false;
-                g_safetyClearSince = -1.0;
-                logLine("chaos: safety guard: gameplay resumed after transition");
+                if (g_safetyClearSince < 0.0) g_safetyClearSince = g_now;
+                if (g_now - g_safetyClearSince < 2.0) {
+                    inTransition = true;
+                } else {
+                    g_safetyHold = false;
+                    g_safetyClearSince = -1.0;
+                    logLine("chaos: safety guard: gameplay resumed after transition");
+                }
             }
         }
     } else {
         g_safetyHold = false;
         g_safetyClearSince = -1.0;
     }
-    const int gt = MISC::GET_GAME_TIMER();
-    static int g_lastGameTimer = -1;
-    static double g_gtStallSince = -1.0;
-    if (g_lastGameTimer < 0 || gt != g_lastGameTimer) {
-        g_lastGameTimer = gt;
-        g_gtStallSince = -1.0;
-    } else if (dt > 0.0 && g_gtStallSince < 0.0) {
-        g_gtStallSince = g_now;
-    }
-    const bool gameMenuPaused = !inTransition && g_gtStallSince >= 0.0 && (g_now - g_gtStallSince) >= 0.12;
     const bool holdTimers = g_paused || inTransition || gameMenuPaused;
     if (holdTimers) {  // Pause Chaos / game pause menu or map / safety hold: every timer holds still
         for (Active& a : g_active) a.end += dt;
