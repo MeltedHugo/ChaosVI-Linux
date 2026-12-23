@@ -4,7 +4,7 @@ A native Linux port of **Chaos VI** (originally by **Ghostdudes**), with custom 
 
 ## Features
 
-- **136 Lua 5.4.7 Chaos Effects** (120 built-in `Chaos VI` effects + 16 in `ChaosModV Classics`, including Flapping Doors, Unlatched Doors, Brake Failure, Stuck Handbrake, Erratic Drivers, Autorun, Lights Out, and more) across Meta, Peds, Player, Props, Teleport, Time, Vehicles, Weather, and World categories, with 6,829 natives exposed to Lua.
+- **150 Lua 5.4.7 Chaos Effects** (120 built-in `Chaos VI` effects + 30 in `ChaosModV Classics`, including Need for Speed, Explosive Ammo, Ghost Vehicles, Predator Attack, Thermal Vision, Weather Roulette, Flapping Doors, Brake Failure, Stuck Handbrake, Autorun, Lights Out, and more) across Meta, Peds, Player, Props, Teleport, Time, Vehicles, Weather, and World categories, with 6,832 natives exposed to Lua.
 - **Native PengVIn Mod ABI v1** (`libchaos_vi.so`) — renders the countdown bar, active effects list, splash screen, and in-game menu directly via PengVIn's Vulkan overlay.
 - **Host Network & OBS Bridge (`chaos-vi-bridge`)** — runs outside PengVIn's `CLONE_NEWNET` network sandbox (via PengVIn's `ProgramsApi` with `network = true`) to relay:
   - **OBS Game Capture (`obs-vkcapture`)** — forwards `@/com/obsproject/vkcapture` + Vulkan DMA-BUF file descriptors (`SCM_RIGHTS`) across the network namespace boundary.
