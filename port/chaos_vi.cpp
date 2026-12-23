@@ -417,9 +417,6 @@ void knockOut(double minSecs = 0.0) {
     g_ko.minUntil = minSecs > 0.0 ? g_now + minSecs : 0.0;
     PED::SET_PED_CAN_RAGDOLL(me, TRUE);
     TASK::TASK_KNOCKED_OUT(me, 0, FALSE);
-    if (minSecs > 0.0 && nativeExists(0x1E908484004ADF5Cull)) {  // _TASK_KNOCKED_OUT_SET_DURATION
-        vh::invoke<void>(0x1E908484004ADF5Cull, me, int(minSecs * 1000.0));
-    }
 }
 void koTick() {
     const Ped me = self();
@@ -440,10 +437,11 @@ void koTick() {
     }
     if (minDone && g_ko.getUp > 0 && g_now < g_ko.getUp && alive && wantsUp()) g_ko.getUp = g_now;
     if (alive && g_now - g_ko.from < 25.0 && (g_ko.getUp == 0 || g_now < g_ko.getUp)) return;
-    // Ask the ped to exit the knockout softly first so they play their organic stand-up animation; fall back to an
-    // immediate clear only if still stuck in ragdoll several seconds later.
+    // Try soft CLEAR_PED_TASKS first to let an organic get-up animation start; if the player hasn't begun getting
+    // up within 0.8 s (TASK_KNOCKED_OUT on ground often ignores soft clear), fall back to CLEAR_PED_TASKS_IMMEDIATELY.
     const bool rag = alive && PED::IS_PED_RAGDOLL(me);
     const bool gettingUp = alive && TASK::IS_PED_GETTING_UP(me);
+    const bool koFlag = alive && PED::WAS_PED_KNOCKED_OUT(me);
     auto done = [&](const char* how) {
         char m[160];
         snprintf(m, sizeof m, "chaos: ko: up %.1f s after the knockout (%s)", g_now - g_ko.from, how);
@@ -452,18 +450,19 @@ void koTick() {
     };
     if (!alive || inVehicle()) return done(!alive ? "not alive" : "in a vehicle");
     if (g_ko.sent == 0) {
-        if (!rag && !gettingUp) return done("recovered");
         TASK::CLEAR_PED_TASKS(me, FALSE, FALSE);
         g_ko.sent = g_now;
         return;
     }
-    if (!rag && !gettingUp) return done(g_now - g_ko.from >= 25.0 ? "25 s cap" : "landed");
-    if (rag && !gettingUp && !g_ko.hard && g_now - g_ko.sent > 3.5) {
+    if (!rag && !gettingUp && !koFlag && g_now - g_ko.sent >= 0.25) {
+        return done(g_now - g_ko.from >= 25.0 ? "25 s cap" : "landed");
+    }
+    if (!gettingUp && !g_ko.hard && g_now - g_ko.sent >= 0.8) {
         TASK::CLEAR_PED_TASKS_IMMEDIATELY(me, FALSE, FALSE);
         g_ko.hard = true;
         return;
     }
-    if (g_now - g_ko.sent > 7.0) done("gave up: still a ragdoll");
+    if (g_now - g_ko.sent > 6.0) done("gave up: still a ragdoll");
 }
 void flyEnd() {
     g_fly.on = false;
