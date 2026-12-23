@@ -76,5 +76,5 @@ tar -xzf chaos-vi-linux-x86_64.tar.gz -C ~/.local/share/PengVIn/mods
 ## Credits
 
 - **Chaos VI** originally created by **Ghostdudes**.
-- Linux PengVIn port & customizations by **MeltEmber**.
+- Linux PengVIn port & customizations by **Ember**.
 - See `LICENSE` and `THIRD_PARTY_NOTICES.md` for third-party licenses.

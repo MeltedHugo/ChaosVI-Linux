@@ -5999,8 +5999,8 @@ void drawSplash() {
     drawText("Chaos VI", 0.5f, y, big, withAlpha(0xFF4FA3, a), 1);
     drawText("by Ghostdudes", 0.5f + 0.002f, subY + 0.003f, sub, withAlpha(0x000000, a * 0.6f), 1);
     drawText("by Ghostdudes", 0.5f, subY, sub, withAlpha(0x3DA5FF, a), 1);
-    drawText("MeltEmber", 0.5f + 0.002f, sub2Y + 0.003f, sub, withAlpha(0x000000, a * 0.6f), 1);
-    drawText("MeltEmber", 0.5f, sub2Y, sub, withAlpha(0x3DA5FF, a), 1);
+    drawText("Ember", 0.5f + 0.002f, sub2Y + 0.003f, sub, withAlpha(0x000000, a * 0.6f), 1);
+    drawText("Ember", 0.5f, sub2Y, sub, withAlpha(0x3DA5FF, a), 1);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
