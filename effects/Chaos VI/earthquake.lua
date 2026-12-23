@@ -1,0 +1,37 @@
+-- The camera jolts every 0.35-0.65 s; every 0.15-0.27 s some people on foot within 60 m fall (more the closer they
+-- are) and a third of the vehicles hop.
+local strength, radius = 4, 60
+local nextCam, nextShake = 0, 0
+
+local function rand(a, b) return a + math.random() * (b - a) end
+local function dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2) end
+
+chaos.effect{
+    name = "Earthquake",
+    category = "World",
+    type = "short",
+    desc = "The ground shakes: the camera jolts, cars hop, people fall.",
+    start = function() nextCam, nextShake = 0, 0 end,
+    tick = function()
+        local now = chaos.now()
+        if now >= nextCam then
+            nextCam = now + 0.35 + math.random(0, 29) / 100
+            CAM.SHAKE_GAMEPLAY_CAM(chaos.joaat("JOLT_SHAKE"), 0.15 * strength)  -- the one shake that moves the camera
+        end
+        if now < nextShake then return end
+        nextShake = now + 0.15 + math.random(0, 11) / 100
+        local c = chaos.coords()
+        for _, p in ipairs(chaos.nearbyPeds(radius, 30)) do
+            if not PED.IS_PED_IN_ANY_VEHICLE(p, false, false, false) then
+                local k = strength * (1 - 0.6 * dist(chaos.coords(p), c) / radius)
+                if math.random(0, 999) < math.floor(k * 6) then
+                    PED.SET_PED_CAN_RAGDOLL(p, true)
+                    chaos.push(p, rand(-k, k) * 0.8, rand(-k, k) * 0.8, k * 0.9)
+                end
+            end
+        end
+        for _, v in ipairs(chaos.nearbyVehicles(radius, 20)) do
+            if math.random(0, 2) == 0 then chaos.push(v, rand(-1, 1), rand(-1, 1), rand(1, 2.5)) end
+        end
+    end,
+}

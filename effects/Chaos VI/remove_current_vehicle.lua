@@ -1,0 +1,7 @@
+chaos.effect{
+    name = "Remove Current Vehicle",
+    category = "Vehicles",
+    type = "instant",
+    desc = "Your vehicle vanishes and you fly on at its speed. You land safely.",
+    start = function() chaos.removeVehicle() end,
+}

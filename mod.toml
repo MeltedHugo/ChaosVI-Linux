@@ -1,0 +1,7 @@
+name = "Chaos VI"
+version = "0.14.10"
+author = "Ghostdudes (PengVIn Linux port)"
+description = "Chaos Mod for GTA VI with 120+ Lua effects, Twitch/TikTok voting, and OBS browser overlay. Ctrl+L toggles Chaos, Ctrl+. opens menu, Ctrl+, opens effect list."
+library = "libchaos_vi.so"
+enabled = true
+network = true

@@ -1,0 +1,6 @@
+/target/
+*.so
+*.o
+*.a
+chaos-vi-bridge
+AGENTS.md

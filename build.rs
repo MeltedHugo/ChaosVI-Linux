@@ -1,0 +1,101 @@
+use std::path::{Path, PathBuf};
+
+const LUA_SOURCES: &[&str] = &[
+    "lapi", "lcode", "lctype", "ldebug", "ldo", "ldump", "lfunc", "lgc", "llex", "lmem",
+    "lobject", "lopcodes", "lparser", "lstate", "lstring", "ltable", "ltm", "lundump", "lvm",
+    "lzio", "lauxlib", "lbaselib", "lcorolib", "lmathlib", "lstrlib", "ltablib", "lutf8lib",
+];
+
+fn cpp_build(root: &Path, std_ver: &str) -> cc::Build {
+    let mut b = cc::Build::new();
+    b.cpp(true)
+        .std(std_ver)
+        .opt_level(2)
+        .debug(false)
+        .cargo_metadata(false)
+        .include(root.join("sdk/pengvin-mod/include"))
+        .include(root.join("sdk/vicehook/inc"))
+        .include(root.join("port"))
+        .include(root.join("data"))
+        .include(root.join("vendor/lua/src"))
+        .define("PENGVIN_NATIVE", "1")
+        .define("LUA_USE_LINUX", None)
+        .flag("-g1")
+        .flag("-fno-omit-frame-pointer")
+        .flag("-fno-gnu-unique")
+        .flag("-fvisibility=hidden")
+        .flag("-maccumulate-outgoing-args")
+        .flag("-Wno-unused-parameter")
+        .flag("-Wno-missing-field-initializers")
+        .flag("-Wno-class-memaccess")
+        .flag("-Wno-deprecated-declarations")
+        .flag(format!("-ffile-prefix-map={}=.", root.display()));
+    b
+}
+
+fn main() {
+    let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+
+    println!("cargo::rerun-if-changed=port");
+    println!("cargo::rerun-if-changed=data");
+    for var in ["CC", "CXX", "CFLAGS", "CXXFLAGS"] {
+        println!("cargo::rerun-if-env-changed={var}");
+    }
+
+    // 1. Compile Lua 5.4.7 as C++ so Lua errors unwind C++ frames cleanly.
+    let mut lua_b = cpp_build(&root, "c++17");
+    lua_b.warnings(false).flag("-w").flag("-x").flag("c++");
+    for src in LUA_SOURCES {
+        lua_b.file(root.join(format!("vendor/lua/src/{src}.c")));
+    }
+    let lua_objs = lua_b.compile_intermediates();
+
+    // 2. Compile miniaudio + stb_vorbis as C.
+    let mut audio_b = cc::Build::new();
+    audio_b
+        .cpp(false)
+        .opt_level(2)
+        .debug(false)
+        .warnings(false)
+        .cargo_metadata(false)
+        .include(root.join("vendor/audio-lib"))
+        .define("NDEBUG", None)
+        .flag("-w")
+        .flag("-fno-omit-frame-pointer")
+        .flag("-fvisibility=hidden")
+        .file(root.join("port/audio_impl.c"));
+    let audio_objs = audio_b.compile_intermediates();
+
+    // 3. Compile Chaos VI itself.
+    let chaos_objs = cpp_build(&root, "c++17")
+        .warnings(false)
+        .flag("-Wno-write-strings")
+        .flag("-Wno-format-truncation")
+        .file(root.join("port/chaos_vi.cpp"))
+        .compile_intermediates();
+
+    // 4. Compile native PengVIn ABI v1 ViceHook host bridge and bundle everything.
+    cpp_build(&root, "c++20")
+        .file(root.join("port/vh_host.cpp"))
+        .file(root.join("port/bridge_game.cpp"))
+        .objects(lua_objs)
+        .objects(audio_objs)
+        .objects(chaos_objs)
+        .compile("chaos_vi_cpp");
+
+    let archive = out.join("libchaos_vi_cpp.a");
+    for arg in [
+        "-Wl,--whole-archive".to_owned(),
+        archive.display().to_string(),
+        "-Wl,--no-whole-archive".to_owned(),
+        "-lstdc++".to_owned(),
+        "-lpthread".to_owned(),
+        "-ldl".to_owned(),
+        "-lm".to_owned(),
+        "-lcurl".to_owned(),
+        "-Wl,-z,defs".to_owned(),
+    ] {
+        println!("cargo::rustc-cdylib-link-arg={arg}");
+    }
+}

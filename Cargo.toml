@@ -1,0 +1,23 @@
+[package]
+name = "chaos-vi"
+description = "Chaos VI mod by Ghostdudes, ported to PengVIn native Linux Mod ABI v1"
+version = "0.14.10"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pengvin-mod = { path = "sdk/pengvin-mod" }
+
+[build-dependencies]
+cc = { version = "1.11.3", features = ["parallel"] }
+
+[profile.quick]
+inherits = "release"
+lto = "off"
+incremental = true
+
+[workspace]
