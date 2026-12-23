@@ -1,4 +1,4 @@
-# Chaos VI (PengVIn Linux Port)
+# Chaos VI Linux Port
 
 A native Linux port of **Chaos VI** (originally by **Ghostdudes**), with custom stability guards, host network/OBS bridging, and streaming enhancements.
 
