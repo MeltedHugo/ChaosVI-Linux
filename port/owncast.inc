@@ -115,11 +115,78 @@ bool ocHttpJson(const std::string& url, const char* method, const std::string& b
     return rc == CURLE_OK && !ctx.overflow;
 }
 
-std::string ocWsUrl(const std::string& baseUrl, const std::string& token) {
-    std::string u = baseUrl;
-    if (u.rfind("https://", 0) == 0) u.replace(0, 8, "wss://");
-    else if (u.rfind("http://", 0) == 0) u.replace(0, 7, "ws://");
-    return u + "/ws?accessToken=" + ocUrlEncode(token);
+std::string ocWsPath(const std::string& baseUrl, const std::string& token, std::string& hostOut) {
+    size_t pos = baseUrl.find("://");
+    pos = (pos == std::string::npos) ? 0 : pos + 3;
+    const size_t slash = baseUrl.find('/', pos);
+    hostOut = (slash == std::string::npos) ? baseUrl.substr(pos) : baseUrl.substr(pos, slash - pos);
+    std::string path = (slash == std::string::npos) ? "" : baseUrl.substr(slash);
+    while (!path.empty() && path.back() == '/') path.pop_back();
+    return path + "/ws?accessToken=" + ocUrlEncode(token);
+}
+
+bool ocCurlWaitSock(CURL* curl, bool waitWrite) {
+    curl_socket_t sock = CURL_SOCKET_BAD;
+    curl_easy_getinfo(curl, CURLINFO_ACTIVESOCKET, &sock);
+    if (sock == CURL_SOCKET_BAD) {
+        Sleep(50);
+        return true;
+    }
+    fd_set fds;
+    FD_ZERO(&fds);
+    FD_SET(sock, &fds);
+    timeval tv{0, 250000};
+    const int r = select(int(sock) + 1, waitWrite ? nullptr : &fds, waitWrite ? &fds : nullptr, nullptr, &tv);
+    return r >= 0 || errno == EINTR;
+}
+
+template <class KeepFn>
+bool ocCurlSendAll(CURL* curl, const void* data, size_t len, KeepFn&& keepGoing) {
+    const uint8_t* p = static_cast<const uint8_t*>(data);
+    size_t sentTotal = 0;
+    while (sentTotal < len && keepGoing()) {
+        size_t n = 0;
+        const CURLcode rc = curl_easy_send(curl, p + sentTotal, len - sentTotal, &n);
+        if (rc == CURLE_AGAIN) {
+            if (!ocCurlWaitSock(curl, true)) return false;
+            continue;
+        }
+        if (rc != CURLE_OK || n == 0) return false;
+        sentTotal += n;
+    }
+    return sentTotal == len;
+}
+
+template <class KeepFn>
+int ocCurlRecvSome(CURL* curl, std::string& buf, KeepFn&& keepGoing) {
+    char tmp[4096];
+    while (keepGoing()) {
+        size_t n = 0;
+        const CURLcode rc = curl_easy_recv(curl, tmp, sizeof tmp, &n);
+        if (rc == CURLE_AGAIN) {
+            if (!ocCurlWaitSock(curl, false)) return -1;
+            continue;
+        }
+        if (rc != CURLE_OK || n == 0) return -1;
+        buf.append(tmp, n);
+        return 1;
+    }
+    return 0;
+}
+
+template <class KeepFn>
+bool ocWsSendPong(CURL* curl, const std::string& payload, KeepFn&& keepGoing) {
+    if (payload.size() > 125) return true;
+    uint8_t frame[131];
+    frame[0] = 0x8A;
+    frame[1] = uint8_t(0x80 | payload.size());
+    const uint32_t t = GetTickCount();
+    frame[2] = uint8_t(t & 0xFF);
+    frame[3] = uint8_t((t >> 8) & 0xFF);
+    frame[4] = uint8_t((t >> 16) & 0xFF);
+    frame[5] = uint8_t((t >> 24) & 0xFF);
+    for (size_t i = 0; i < payload.size(); ++i) frame[6 + i] = uint8_t(payload[i]) ^ frame[2 + (i & 3)];
+    return ocCurlSendAll(curl, frame, 6 + payload.size(), keepGoing);
 }
 
 void owncastSession() {
@@ -210,14 +277,15 @@ void owncastSession() {
         g_owncastState = keepGoing() ? 3 : 0;
         return;
     }
-    const std::string wsUrl = ocWsUrl(baseUrl, wsToken);
+    std::string hostHeader;
+    const std::string wsPath = ocWsPath(baseUrl, wsToken, hostHeader);
     applyBridgeProxy(curl);
-    curl_easy_setopt(curl, CURLOPT_URL, wsUrl.c_str());
+    curl_easy_setopt(curl, CURLOPT_URL, baseUrl.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "ChaosVI/1");
     curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 2L);
+    curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 1L);
 
     if (curl_easy_perform(curl) != CURLE_OK) {
         curl_easy_cleanup(curl);
@@ -225,36 +293,90 @@ void owncastSession() {
         return;
     }
 
+    uint8_t nonce[16];
+    const uint32_t seed = GetTickCount();
+    for (int i = 0; i < 16; ++i) nonce[i] = uint8_t((seed >> ((i & 3) * 8)) ^ (i * 37));
+    const std::string wsKey = base64(nonce, sizeof nonce);
+    const std::string upgradeReq = "GET " + wsPath + " HTTP/1.1\r\nHost: " + hostHeader +
+                                   "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + wsKey +
+                                   "\r\nSec-WebSocket-Version: 13\r\nUser-Agent: ChaosVI/1\r\n\r\n";
+
+    std::string rawBuf;
+    bool upgraded = ocCurlSendAll(curl, upgradeReq.data(), upgradeReq.size(), keepGoing);
+    while (upgraded && keepGoing()) {
+        const size_t hdrEnd = rawBuf.find("\r\n\r\n");
+        if (hdrEnd != std::string::npos) {
+            const size_t lineEnd = rawBuf.find("\r\n");
+            const std::string statusLine = rawBuf.substr(0, lineEnd);
+            upgraded = statusLine.find(" 101 ") != std::string::npos;
+            rawBuf.erase(0, hdrEnd + 4);
+            break;
+        }
+        if (rawBuf.size() > 8192 || ocCurlRecvSome(curl, rawBuf, keepGoing) <= 0) {
+            upgraded = false;
+            break;
+        }
+    }
+    if (!upgraded) {
+        curl_easy_cleanup(curl);
+        g_owncastState = keepGoing() ? 3 : 0;
+        return;
+    }
+
     g_owncastState = 2;
     std::string msgBuf;
-    char chunk[4096];
     std::unordered_set<std::string> seen;
     std::deque<std::string> seenOrder;
 
     while (keepGoing()) {
-        size_t nread = 0;
-        const struct curl_ws_frame* meta = nullptr;
-        const CURLcode rc = curl_ws_recv(curl, chunk, sizeof chunk, &nread, &meta);
-        if (rc == CURLE_AGAIN) {
-            curl_socket_t sock = CURL_SOCKET_BAD;
-            curl_easy_getinfo(curl, CURLINFO_ACTIVESOCKET, &sock);
-            if (sock != CURL_SOCKET_BAD) {
-                fd_set r;
-                FD_ZERO(&r);
-                FD_SET(sock, &r);
-                timeval tv{0, 250000};
-                if (select(int(sock) + 1, &r, nullptr, nullptr, &tv) < 0 && errno != EINTR) break;
-            } else {
-                Sleep(100);
+        while (rawBuf.size() < 2 && keepGoing()) {
+            if (ocCurlRecvSome(curl, rawBuf, keepGoing) <= 0) goto ws_done;
+        }
+        if (!keepGoing() || rawBuf.size() < 2) break;
+        const uint8_t b0 = uint8_t(rawBuf[0]), b1 = uint8_t(rawBuf[1]);
+        const bool fin = (b0 & 0x80) != 0;
+        const int opcode = b0 & 0x0F;
+        const bool masked = (b1 & 0x80) != 0;
+        uint64_t plen = b1 & 0x7F;
+        size_t off = 2;
+        if (plen == 126) {
+            while (rawBuf.size() < off + 2 && keepGoing()) {
+                if (ocCurlRecvSome(curl, rawBuf, keepGoing) <= 0) goto ws_done;
             }
+            if (rawBuf.size() < off + 2) break;
+            plen = (uint64_t(uint8_t(rawBuf[off])) << 8) | uint64_t(uint8_t(rawBuf[off + 1]));
+            off += 2;
+        } else if (plen == 127) {
+            while (rawBuf.size() < off + 8 && keepGoing()) {
+                if (ocCurlRecvSome(curl, rawBuf, keepGoing) <= 0) goto ws_done;
+            }
+            if (rawBuf.size() < off + 8) break;
+            plen = 0;
+            for (int k = 0; k < 8; ++k) plen = (plen << 8) | uint64_t(uint8_t(rawBuf[off + k]));
+            off += 8;
+        }
+        if (plen > 262144) break;
+        const size_t need = off + (masked ? 4 : 0) + size_t(plen);
+        while (rawBuf.size() < need && keepGoing()) {
+            if (ocCurlRecvSome(curl, rawBuf, keepGoing) <= 0) goto ws_done;
+        }
+        if (rawBuf.size() < need) break;
+        std::string payload = rawBuf.substr(off + (masked ? 4 : 0), size_t(plen));
+        if (masked) {
+            for (size_t i = 0; i < payload.size(); ++i) payload[i] = char(uint8_t(payload[i]) ^ uint8_t(rawBuf[off + (i & 3)]));
+        }
+        rawBuf.erase(0, need);
+
+        if (opcode == 0x8) break;
+        if (opcode == 0x9) {
+            if (!ocWsSendPong(curl, payload, keepGoing)) break;
             continue;
         }
-        if (rc != CURLE_OK) break;
-        if (!meta) continue;
-        if (meta->flags & CURLWS_CLOSE) break;
-        if (meta->flags & (CURLWS_TEXT | CURLWS_CONT)) {
-            if (msgBuf.size() + nread <= 65536) msgBuf.append(chunk, nread);
-            if (meta->bytesleft == 0 && !(meta->flags & CURLWS_CONT)) {
+        if (opcode == 0xA) continue;
+        if (opcode == 0x1 || opcode == 0x0) {
+            if (opcode == 0x1) msgBuf.clear();
+            if (msgBuf.size() + payload.size() <= 65536) msgBuf.append(payload);
+            if (fin) {
                 ws::Reader mr{msgBuf.data(), msgBuf.data() + msgBuf.size()};
                 const ws::J mj = mr.value();
                 msgBuf.clear();
@@ -276,6 +398,7 @@ void owncastSession() {
         }
     }
 
+ws_done:
     curl_easy_cleanup(curl);
     g_owncastState = keepGoing() ? 3 : 0;
 }
