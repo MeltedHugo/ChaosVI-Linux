@@ -142,5 +142,4 @@ The TikTok bridge installs and uses the TikTokLive Python library by Isaac Kogan
 
 ## The game
 
-Chaos VI contains no game code, data or assets. This project is not
-affiliated with Rockstar Games or Take-Two Interactive.
+Chaos VI contains no game code, data or assets.
