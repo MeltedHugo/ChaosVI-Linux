@@ -33,6 +33,8 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
 
       - name: Build and test (locked)
         run: |
