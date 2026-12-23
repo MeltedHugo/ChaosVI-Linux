@@ -4507,7 +4507,6 @@ bool armPed(const Ped& p, uint32_t w) {
     }
     if (!exists(p) || !WEAPON::IS_PED_CARRYING_WEAPON(p, w)) return false;
     fullAmmo(p, w);
-    WEAPON::SET_PED_INFINITE_AMMO(p, TRUE, w);
     WEAPON::SET_CURRENT_PED_WEAPON(p, w, TRUE, 0, TRUE, FALSE, 0);
     return true;
 }
