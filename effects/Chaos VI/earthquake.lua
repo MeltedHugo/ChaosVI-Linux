@@ -1,4 +1,4 @@
--- Strong camera jolts every 0.15-0.25 s; nearby peds stumble/ragdoll and vehicles (yours too) hop violently.
+-- Moderate camera jolts every 0.25-0.40 s; nearby peds stumble/ragdoll and vehicles (yours too) hop.
 local strength, radius = 8, 70
 local nextCam, nextShake = 0, 0
 
@@ -9,13 +9,13 @@ chaos.effect{
     name = "Earthquake",
     category = "World",
     type = "short",
-    desc = "The ground shakes violently: heavy camera jolts, cars bounce, people stumble.",
+    desc = "The ground shakes: camera jolts, cars bounce, people stumble.",
     start = function() nextCam, nextShake = 0, 0 end,
     tick = function()
         local now = chaos.now()
         if now >= nextCam then
-            nextCam = now + 0.15 + math.random(0, 10) / 100
-            CAM.SHAKE_GAMEPLAY_CAM(chaos.joaat("JOLT_SHAKE"), 1.8)
+            nextCam = now + 0.25 + math.random(0, 15) / 100
+            CAM.SHAKE_GAMEPLAY_CAM(chaos.joaat("JOLT_SHAKE"), 0.55)
         end
         if now < nextShake then return end
         nextShake = now + 0.15 + math.random(0, 10) / 100
