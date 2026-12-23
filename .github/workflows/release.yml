@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.14.10)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-x86_64:
+    name: Build & Publish Linux x86_64
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libcurl4-openssl-dev \
+            pkg-config
+          curl -V
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build libchaos_vi.so and chaos-vi-bridge
+        run: |
+          cargo build --release
+          gcc -O2 -pthread port/chaos_vi_bridge.c -o chaos-vi-bridge
+
+      - name: Package mod archive
+        run: |
+          rm -rf dist chaos-vi-linux-x86_64.tar.gz chaos-vi-linux-x86_64.tar.gz.sha256
+          mkdir -p dist/chaos-vi/ChaosVI/effects
+          install -m 755 target/release/libchaos_vi.so dist/chaos-vi/libchaos_vi.so
+          install -m 755 chaos-vi-bridge dist/chaos-vi/chaos-vi-bridge
+          install -m 644 mod.toml dist/chaos-vi/mod.toml
+          install -m 644 LICENSE dist/chaos-vi/LICENSE
+          install -m 644 THIRD_PARTY_NOTICES.md dist/chaos-vi/THIRD_PARTY_NOTICES.md
+          install -m 644 README.md dist/chaos-vi/README.md
+          for pack_dir in effects/*/; do
+            [ -d "$pack_dir" ] || continue
+            pack_name="$(basename "$pack_dir")"
+            mkdir -p "dist/chaos-vi/ChaosVI/effects/$pack_name"
+            cp -a "$pack_dir/." "dist/chaos-vi/ChaosVI/effects/$pack_name/"
+          done
+          tar -C dist -czf chaos-vi-linux-x86_64.tar.gz chaos-vi
+          sha256sum chaos-vi-linux-x86_64.tar.gz > chaos-vi-linux-x86_64.tar.gz.sha256
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          NOTES=$(cat <<'EOF'
+          ### Install (PengVIn on Linux x86_64)
+
+          Download `chaos-vi-linux-x86_64.tar.gz` and extract it into your PengVIn mods folder:
+
+          ```bash
+          mkdir -p ~/.local/share/PengVIn/mods
+          tar -xzf chaos-vi-linux-x86_64.tar.gz -C ~/.local/share/PengVIn/mods
+          ```
+
+          *(Updating an existing install preserves your `ChaosVI.ini` settings.)*
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" chaos-vi-linux-x86_64.tar.gz chaos-vi-linux-x86_64.tar.gz.sha256 --clobber
+          else
+            gh release create "$TAG" \
+              chaos-vi-linux-x86_64.tar.gz \
+              chaos-vi-linux-x86_64.tar.gz.sha256 \
+              --title "Chaos VI $TAG (Linux)" \
+              --notes "$NOTES"
+          fi

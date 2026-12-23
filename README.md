@@ -23,7 +23,18 @@ A native Linux port of **Chaos VI** (originally by **Ghostdudes**), with custom 
 
 *(All hotkeys can be rebound in-game under **Chaos VI Settings → Hotkeys** or in `ChaosVI.ini`.)*
 
-## Building & Installing
+## Quick Install (Prebuilt Release)
+
+Download `chaos-vi-linux-x86_64.tar.gz` from the [GitHub Releases](https://github.com/MeltedHugo/ChaosVI-Linux/releases) page and extract it into your PengVIn mods folder:
+
+```bash
+mkdir -p ~/.local/share/PengVIn/mods
+tar -xzf chaos-vi-linux-x86_64.tar.gz -C ~/.local/share/PengVIn/mods
+```
+
+*(Updating an existing install keeps your `ChaosVI.ini` settings intact.)*
+
+## Building & Installing from Source
 
 ### Prerequisites
 
