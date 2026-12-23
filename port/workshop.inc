@@ -373,7 +373,7 @@ std::string g_status = "Not loaded yet";
 KeroMenu g_root = 0;
 std::map<std::string, KeroMenu> g_pages;  // pack id -> its page (made once, refilled)
 std::vector<std::string> g_text;          // what the info rows show on their right
-std::wstring root() { return menu::pluginDir() + L"ChaosVI/effects/"; }
+std::wstring root() { return menu::dataDir() + L"ChaosVI/effects/"; }
 
 void KEROSENE_CALL onText(void* u, char* out, uint32_t n) {
     const size_t k = size_t(reinterpret_cast<intptr_t>(u));

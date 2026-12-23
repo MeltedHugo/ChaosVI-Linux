@@ -110,7 +110,14 @@ std::wstring pluginDir() {
     if (!s.empty() && s.back() != '/' && s.back() != '\\') s.push_back('/');
     return utf8ToWide(s);
 }
-std::wstring iniPath() { return pluginDir() + L"ChaosVI.ini"; }
+std::wstring dataDir() {
+    const char* d = chaos_pengvin_data_dir();
+    if (!d || !*d) return pluginDir();
+    std::string s = d;
+    if (!s.empty() && s.back() != '/' && s.back() != '\\') s.push_back('/');
+    return utf8ToWide(s);
+}
+std::wstring iniPath() { return dataDir() + L"ChaosVI.ini"; }
 
 bool readIni(const std::wstring& path) {
     FILE* f = _wfopen(path.c_str(), L"rb");
@@ -189,6 +196,11 @@ void writeIni() {
 const char* loadSaved() {
     g_ini.clear();
     if (readIni(iniPath())) return "ChaosVI.ini";
+    if (readIni(pluginDir() + L"ChaosVI.ini")) {
+        g_dirty = true;  // migrate settings into host.data_dir() on next save
+        g_dirtyAt = GetTickCount64();
+        return "ChaosVI.ini (migrated from mod folder to PengVIn data folder)";
+    }
     if (readIni(pluginDir() + L"Kerosene\\addons\\local.chaosvi\\values.ini")) {
         g_dirty = true;  // written to ChaosVI.ini a moment later
         g_dirtyAt = GetTickCount64();

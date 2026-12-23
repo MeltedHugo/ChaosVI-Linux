@@ -908,13 +908,20 @@ std::string curPack() {
 std::wstring storeFile(const std::string& pack) {
     std::string safe;
     for (char c : pack) safe += strchr("\\/:*?\"<>|", c) || uint8_t(c) < 0x20 ? '_' : c;
-    return menu::pluginDir() + L"ChaosVI/packdata/" + utf8ToWide(safe) + L".txt";
+    return menu::dataDir() + L"ChaosVI/packdata/" + utf8ToWide(safe) + L".txt";
 }
 std::map<std::string, std::string>& storeOf(const std::string& pack) {
     auto it = g_store.find(pack);
     if (it != g_store.end()) return it->second;
     auto& m = g_store[pack];
-    if (FILE* fp = _wfopen(storeFile(pack).c_str(), L"rb")) {
+    std::wstring path = storeFile(pack);
+    if (!pathExistsW(path)) {
+        std::string safe;
+        for (char c : pack) safe += strchr("\\/:*?\"<>|", c) || uint8_t(c) < 0x20 ? '_' : c;
+        const std::wstring legacy = menu::pluginDir() + L"ChaosVI/packdata/" + utf8ToWide(safe) + L".txt";
+        if (pathExistsW(legacy)) path = legacy;
+    }
+    if (FILE* fp = _wfopen(path.c_str(), L"rb")) {
         char line[1100];
         while (fgets(line, sizeof line, fp) && m.size() < 200) {
             std::string l = line;
@@ -949,7 +956,7 @@ int cSave(lua_State* s) {
         if (!m.count(k) && m.size() >= 200) return luaL_error(s, "a pack can keep 200 saved values at most");
         m[k] = v;
     }
-    createDirW(menu::pluginDir() + L"ChaosVI/packdata");
+    createDirW(menu::dataDir() + L"ChaosVI/packdata");
     FILE* fp = _wfopen(storeFile(pack).c_str(), L"wb");
     if (!fp) return lua_pushboolean(s, 0), 1;
     for (const auto& kv : m) fprintf(fp, "%s=%s\n", kv.first.c_str(), kv.second.c_str());
@@ -1209,73 +1216,82 @@ void unload() {
     g_store.clear();  // read again from the files
 }
 void load() {
-    const std::wstring root = menu::pluginDir() + L"ChaosVI/effects/";
     std::error_code ec;
-    if (!std::filesystem::is_directory(normPathW(root), ec)) return;
     int files = 0;
     const int before = kCount;
-    std::vector<std::wstring> folders;  // v0.12.2: pack folders in name order too, so a pack's _shared.lua comes first
-    for (const auto& ent : std::filesystem::directory_iterator(normPathW(root), ec)) {
-        if (!ent.is_directory(ec)) continue;
-        std::string fn = ent.path().filename().string();
-        if (!fn.empty() && fn[0] != '.') folders.push_back(utf8ToWide(fn));
-    }
-    std::sort(folders.begin(), folders.end(), [](const std::wstring& x, const std::wstring& y) { return lowerW(x) < lowerW(y); });
-    for (const std::wstring& folderName : folders) {
-        const std::wstring folder = root + folderName + L"/";
-        const std::string packName = wideToUtf8(folderName);
-        std::vector<std::wstring> names;
-        for (const auto& ent : std::filesystem::directory_iterator(normPathW(folder), ec)) {
-            if (ent.is_directory(ec)) continue;
+    std::vector<std::wstring> roots;
+    roots.push_back(menu::pluginDir() + L"ChaosVI/effects/");
+    const std::wstring dataRoot = menu::dataDir() + L"ChaosVI/effects/";
+    if (normPathW(dataRoot) != normPathW(roots[0])) roots.push_back(dataRoot);
+    std::vector<std::string> loadedDirs;
+    for (const std::wstring& root : roots) {
+        if (!std::filesystem::is_directory(normPathW(root), ec)) continue;
+        std::vector<std::wstring> folders;  // v0.12.2: pack folders in name order too, so a pack's _shared.lua comes first
+        for (const auto& ent : std::filesystem::directory_iterator(normPathW(root), ec)) {
+            if (!ent.is_directory(ec)) continue;
             std::string fn = ent.path().filename().string();
-            if (fn.size() > 4 && strcasecmp(fn.c_str() + fn.size() - 4, ".lua") == 0) names.push_back(utf8ToWide(fn));
+            if (fn.empty() || fn[0] == '.') continue;
+            if (std::find(loadedDirs.begin(), loadedDirs.end(), fn) != loadedDirs.end()) continue;
+            loadedDirs.push_back(fn);
+            folders.push_back(utf8ToWide(fn));
         }
-        if (names.empty()) continue;
-        std::sort(names.begin(), names.end(), [](const std::wstring& x, const std::wstring& y) { return lowerW(x) < lowerW(y); });
-        for (const std::wstring& w : names) {
-            if (!L) open();
-            if (!L) {
-                logLine("chaos: lua: couldn't start Lua; Lua packs are off");
-                return;
+        std::sort(folders.begin(), folders.end(), [](const std::wstring& x, const std::wstring& y) { return lowerW(x) < lowerW(y); });
+        for (const std::wstring& folderName : folders) {
+            const std::wstring folder = root + folderName + L"/";
+            const std::string packName = wideToUtf8(folderName);
+            std::vector<std::wstring> names;
+            for (const auto& ent : std::filesystem::directory_iterator(normPathW(folder), ec)) {
+                if (ent.is_directory(ec)) continue;
+                std::string fn = ent.path().filename().string();
+                if (fn.size() > 4 && strcasecmp(fn.c_str() + fn.size() - 4, ".lua") == 0) names.push_back(utf8ToWide(fn));
             }
-            const std::string file = wideToUtf8(w);
-            char m[600];
-            FILE* fp = _wfopen((folder + w).c_str(), L"rb");
-            if (!fp) continue;
-            std::string src;
-            char buf[8192];
-            for (size_t got; (got = fread(buf, 1, sizeof buf, fp)) > 0 && src.size() < (4u << 20);) src.append(buf, got);
-            fclose(fp);
-            g_pack = packName;
-            g_folder = folder;
-            g_stem = w.size() > 4 ? w.substr(0, w.size() - 4) : w;
-            g_loadingPack = packNameFor(folder, packName.c_str());
-            g_file = packName + "/" + file;
-            const int had = kCount;
-            const std::string chunk = "@" + g_file;
-            if (luaL_loadbufferx(L, src.data(), src.size(), chunk.c_str(), "t") != LUA_OK) {
-                snprintf(m, sizeof m, "chaos: lua: %s", lua_tostring(L, -1));
-                logLine(m);
-                lua_pop(L, 1);
-                continue;
+            if (names.empty()) continue;
+            std::sort(names.begin(), names.end(), [](const std::wstring& x, const std::wstring& y) { return lowerW(x) < lowerW(y); });
+            for (const std::wstring& w : names) {
+                if (!L) open();
+                if (!L) {
+                    logLine("chaos: lua: couldn't start Lua; Lua packs are off");
+                    return;
+                }
+                const std::string file = wideToUtf8(w);
+                char m[600];
+                FILE* fp = _wfopen((folder + w).c_str(), L"rb");
+                if (!fp) continue;
+                std::string src;
+                char buf[8192];
+                for (size_t got; (got = fread(buf, 1, sizeof buf, fp)) > 0 && src.size() < (4u << 20);) src.append(buf, got);
+                fclose(fp);
+                g_pack = packName;
+                g_folder = folder;
+                g_stem = w.size() > 4 ? w.substr(0, w.size() - 4) : w;
+                g_loadingPack = packNameFor(folder, packName.c_str());
+                g_file = packName + "/" + file;
+                const int had = kCount;
+                const std::string chunk = "@" + g_file;
+                if (luaL_loadbufferx(L, src.data(), src.size(), chunk.c_str(), "t") != LUA_OK) {
+                    snprintf(m, sizeof m, "chaos: lua: %s", lua_tostring(L, -1));
+                    logLine(m);
+                    lua_pop(L, 1);
+                    continue;
+                }
+                g_callStart = GetTickCount64();
+                const int st = lua_pcall(L, 0, 0, 0);
+                g_callStart = 0;
+                if (st != LUA_OK) {
+                    snprintf(m, sizeof m, "chaos: lua: %s (%d effects added before that)", lua_tostring(L, -1), kCount - had);
+                    logLine(m);
+                    lua_pop(L, 1);
+                } else {
+                    snprintf(m, sizeof m, "chaos: lua pack %s: %s added %d effect%s", packName, file, kCount - had, kCount - had == 1 ? "" : "s");
+                    logLine(m);
+                }
+                ++files;
             }
-            g_callStart = GetTickCount64();
-            const int st = lua_pcall(L, 0, 0, 0);
-            g_callStart = 0;
-            if (st != LUA_OK) {
-                snprintf(m, sizeof m, "chaos: lua: %s (%d effects added before that)", lua_tostring(L, -1), kCount - had);
-                logLine(m);
-                lua_pop(L, 1);
-            } else {
-                snprintf(m, sizeof m, "chaos: lua pack %s: %s added %d effect%s", packName, file, kCount - had, kCount - had == 1 ? "" : "s");
-                logLine(m);
-            }
-            ++files;
         }
+        g_loadingPack.clear();
+        g_file = "(running)";
+        matchSounds(root, folders);
     }
-    g_loadingPack.clear();
-    g_file = "(running)";
-    matchSounds(root, folders);
     if (files) {
         char m[160];
         snprintf(m, sizeof m, "chaos: lua: %d effects from %d file%s (Lua 5.4.7)", kCount - before, files, files == 1 ? "" : "s");

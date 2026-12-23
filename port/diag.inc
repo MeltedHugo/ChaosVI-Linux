@@ -7,7 +7,7 @@ bool rd(uint64_t a, void* out, size_t n) {
 }
 template <class T> bool rdv(uint64_t a, T& v) { return rd(a, &v, sizeof v); }
 std::string labPath(const char* name) {
-    return normPathW(menu::pluginDir()) + name;
+    return normPathW(menu::dataDir()) + name;
 }
 void writeReport(const char* file, const std::string& text) {
     if (FILE* f = fopen(labPath(file).c_str(), "wb")) {
