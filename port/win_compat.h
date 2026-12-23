@@ -167,6 +167,7 @@ bool chaos_pengvin_is_key_down(uint8_t vk);
 void chaos_pengvin_sync_input(bool menu_open, bool text_input);
 const char* chaos_pengvin_mod_dir();
 const char* chaos_pengvin_data_dir();
+bool chaos_pengvin_format_action(uint32_t action_id, char* out, size_t cap);
 bool chaos_pengvin_spawn_worker(void (*fn)(void*), void* user);
 uint64_t chaos_pengvin_title_tls_block();
 }

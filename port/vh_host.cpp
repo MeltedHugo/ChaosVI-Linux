@@ -3985,6 +3985,16 @@ extern "C" const char* chaos_pengvin_data_dir() {
     return g_data_dir.c_str();
 }
 
+extern "C" bool chaos_pengvin_format_action(uint32_t action_id, char* out, size_t cap) {
+    if (!out || cap == 0) return false;
+    out[0] = '\0';
+    const auto* h = g_host.load(std::memory_order_acquire);
+    if (!h || !action_id || !h->actions_ext.format_binding) return false;
+    const size_t n = h->actions_ext.format_binding(h->actions_ext.ctx, action_id, reinterpret_cast<uint8_t*>(out), cap - 1);
+    out[std::min(n, cap - 1)] = '\0';
+    return n > 0;
+}
+
 extern "C" bool chaos_pengvin_spawn_worker(void (*fn)(void*), void* user) {
     return vhRunActionFiber(fn, user);
 }

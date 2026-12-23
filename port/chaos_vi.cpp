@@ -4982,11 +4982,12 @@ int packAdd(const ChaosEffect* d) {
 // v0.14.0: C++ pack DLLs (0.11.1-0.13.6) are no longer loaded; every effect comes from the Lua packs in
 // mods\ChaosVI\effects\<pack>\, the built-in ones from effects\Chaos VI\ (lua_packs.inc).
 void loadPacks() {
-    const std::wstring root = menu::pluginDir() + L"ChaosVI/effects/";
-    createDirW(menu::pluginDir() + L"ChaosVI");
-    createDirW(root);
-    createDirW(menu::pluginDir() + L"ChaosVI/sounds");  // v0.14.5: where your activate.mp3 goes
-    if (!pathExistsW(root + L"Chaos VI"))
+    const std::wstring modRoot = menu::pluginDir() + L"ChaosVI/effects/";
+    const std::wstring dataRoot = menu::dataDir() + L"ChaosVI/effects/";
+    createDirW(menu::dataDir() + L"ChaosVI");
+    createDirW(dataRoot);
+    createDirW(menu::dataDir() + L"ChaosVI/sounds");  // v0.14.5: where your activate.mp3 goes
+    if (!pathExistsW(modRoot + L"Chaos VI") && !pathExistsW(dataRoot + L"Chaos VI"))
         logLine("chaos: effects/Chaos VI is missing: Chaos VI's own effects won't be there");
 }
 #include "lua_packs.inc"  // v0.12.0: effect packs written in Lua
@@ -5097,8 +5098,10 @@ std::vector<KeroItem> g_soundRow;
 std::wstring defaultSound() {
     static const wchar_t* const kExt[] = {L"mp3", L"ogg", L"wav", L"flac"};
     for (const wchar_t* x : kExt) {
-        const std::wstring p = menu::pluginDir() + L"ChaosVI/sounds/activate." + x;
-        if (pathExistsW(p) && !isDirW(p)) return p;
+        const std::wstring dp = menu::dataDir() + L"ChaosVI/sounds/activate." + x;
+        if (pathExistsW(dp) && !isDirW(dp)) return dp;
+        const std::wstring mp = menu::pluginDir() + L"ChaosVI/sounds/activate." + x;
+        if (pathExistsW(mp) && !isDirW(mp)) return mp;
     }
     return L"";
 }
@@ -6036,7 +6039,26 @@ int hotkeyIndex(const char* name) {
 }
 int g_hkChaos = 'L' | menu::kKeyCtrl, g_hkMenu = VK_OEM_PERIOD | menu::kKeyCtrl, g_hkList = VK_OEM_COMMA | menu::kKeyCtrl;
 int g_hkPause = 0, g_hkRandom = 0;
+enum HostAction { ACT_CHAOS = 0, ACT_MENU, ACT_LIST, ACT_PAUSE, ACT_RANDOM, ACT_COUNT };
+std::atomic<uint32_t> g_actionIds[ACT_COUNT]{};
+std::atomic<uint32_t> g_pendingActions{0};
 std::string hotkeyName(int code) { return menu::keyLabel(code); }
+bool hasHostAction(HostAction a) { return g_actionIds[a].load(std::memory_order_relaxed) != 0; }
+std::string actionBindingLabel(HostAction a, int fallbackCode) {
+    const uint32_t id = g_actionIds[a].load(std::memory_order_relaxed);
+    if (id) {
+        char buf[64]{};
+        if (chaos_pengvin_format_action(id, buf, sizeof buf) && buf[0]) return buf;
+        return "Not set";
+    }
+    return hotkeyName(fallbackCode);
+}
+void KEROSENE_CALL onHostActionInfo(void* user, char* out, uint32_t cap) {
+    const int a = int(reinterpret_cast<intptr_t>(user));
+    static const int* const kFallbacks[] = {&g_hkChaos, &g_hkMenu, &g_hkList, &g_hkPause, &g_hkRandom};
+    const int fb = (a >= 0 && a < ACT_COUNT) ? *kFallbacks[a] : 0;
+    snprintf(out, cap, "%s", actionBindingLabel(HostAction(a), fb).c_str());
+}
 int codeOfChoice(int index) {
     const auto& v = hotkeyChoices();
     if (index < 0 || index >= int(v.size())) return 0;
@@ -6622,8 +6644,8 @@ std::vector<int> pickerListNow() {
 void setChaos(bool on) {
     if (g_masterItem) menu::item_set_toggle(g_masterItem, on ? 1 : 0);  // the menu row follows
     onMaster(nullptr, on ? 1 : 0);
-    char m[80];
-    snprintf(m, sizeof m, "Chaos Mode on (%s to stop)", hotkeyName(g_hkChaos).c_str());
+    char m[96];
+    snprintf(m, sizeof m, "Chaos Mode on (%s to stop)", actionBindingLabel(ACT_CHAOS, g_hkChaos).c_str());
     notify(on ? m : "Chaos Mode off");
 }
 
@@ -6717,7 +6739,42 @@ bool isHotkey(int code) {
     return code == g_hkChaos || code == g_hkMenu || code == g_hkList || code == g_hkPause || code == g_hkRandom ||
            std::find(g_fxKeys.begin(), g_fxKeys.end(), code) != g_fxKeys.end();
 }
+void runHostAction(HostAction act) {
+    switch (act) {
+    case ACT_CHAOS:
+        setChaos(!g_on);
+        break;
+    case ACT_PAUSE:
+        if (!g_on) notify("Chaos Mode isn't on");
+        else setPaused(!g_paused);
+        break;
+    case ACT_RANDOM:
+        triggerRandom();
+        break;
+    case ACT_MENU:
+        menu::g_closeKey = actionBindingLabel(ACT_MENU, g_hkMenu);
+        if (menu::g_open) menu::close();
+        else {
+            if (g_pickerOpen) closePicker();
+            menu::open();
+        }
+        break;
+    case ACT_LIST:
+        if (g_pickerOpen) closePicker();
+        else openPicker(false);
+        break;
+    case ACT_COUNT:
+        break;
+    }
+}
 void hotkeyTick() {
+    if (menu::g_open) menu::g_closeKey = actionBindingLabel(ACT_MENU, g_hkMenu);
+    const uint32_t pending = g_pendingActions.exchange(0, std::memory_order_acq_rel);
+    if (pending && !menu::capturing() && !(g_pickerOpen && g_bindWait >= 0)) {
+        for (int a = 0; a < ACT_COUNT; ++a) {
+            if (pending & (1u << a)) runHostAction(HostAction(a));
+        }
+    }
     std::vector<KeyEv> keys;
     {
         std::lock_guard<std::mutex> lock(g_keyMu);
@@ -6747,33 +6804,24 @@ void hotkeyTick() {
             return code && !k.repeat && k.key == DWORD(code & 0xFFFF) && k.ctrl == ((code & menu::kKeyCtrl) != 0) &&
                    shift == ((code & menu::kKeyShift) != 0);
         };
-        if (is(g_hkChaos)) {  // Chaos Mode on / off (v0.10.12; until then the menu)
-            setChaos(!g_on);
+        if (!hasHostAction(ACT_CHAOS) && is(g_hkChaos)) {  // Chaos Mode on / off (v0.10.12; until then the menu)
+            runHostAction(ACT_CHAOS);
             continue;
         }
-        if (is(g_hkPause)) {  // v0.14.7: Pause Chaos
-            if (!g_on) {
-                notify("Chaos Mode isn't on");
-            } else {
-                setPaused(!g_paused);
-            }
+        if (!hasHostAction(ACT_PAUSE) && is(g_hkPause)) {  // v0.14.7: Pause Chaos
+            runHostAction(ACT_PAUSE);
             continue;
         }
-        if (is(g_hkRandom)) {  // v0.14.7: a random effect now (Chaos Mode on or off)
-            triggerRandom();
+        if (!hasHostAction(ACT_RANDOM) && is(g_hkRandom)) {  // v0.14.7: a random effect now (Chaos Mode on or off)
+            runHostAction(ACT_RANDOM);
             continue;
         }
-        if (is(g_hkMenu)) {  // the menu (v0.10.12)
-            if (menu::g_open) menu::close();
-            else {
-                if (g_pickerOpen) closePicker();
-                menu::open();
-            }
+        if (!hasHostAction(ACT_MENU) && is(g_hkMenu)) {  // the menu (v0.10.12)
+            runHostAction(ACT_MENU);
             continue;
         }
-        if (is(g_hkList)) {  // the effect list
-            if (g_pickerOpen) closePicker();
-            else openPicker(false);
+        if (!hasHostAction(ACT_LIST) && is(g_hkList)) {  // the effect list
+            runHostAction(ACT_LIST);
             continue;
         }
         if (menu::g_open) menu::key(k.key, k.ctrl, k.shift, k.repeat);
@@ -6851,8 +6899,8 @@ void drawPicker() {
         }
         return;
     }
-    char foot[128];
-    snprintf(foot, sizeof foot, "Up/Down pick, Left/Right filter, Enter runs, type to search, Esc or %s closes", hotkeyName(g_hkList).c_str());
+    char foot[160];
+    snprintf(foot, sizeof foot, "Up/Down pick, Left/Right filter, Enter runs, type to search, Esc or %s closes", actionBindingLabel(ACT_LIST, g_hkList).c_str());
     drawText(foot, x0, 0.14f + h - 0.040f, 0.015f,
              0xFFFFFFAA, 0);
 }
@@ -6902,7 +6950,9 @@ void setup() {
     if (!g_nearbyOk) logLine("chaos: nearby ped/vehicle natives missing; effects that need them are skipped");
 
     const char* from = menu::loadSaved();
-    snprintf(msg, sizeof msg, "Chaos VI %s: settings from %s; Ctrl+L starts/stops Chaos Mode, Ctrl+. opens the menu, Ctrl+, the effect list (by default: Settings > Hotkeys)", kVersion, from ? from : "defaults");
+    snprintf(msg, sizeof msg, "Chaos VI %s: settings from %s; %s starts/stops Chaos Mode, %s opens the menu, %s the effect list",
+             kVersion, from ? from : "defaults", actionBindingLabel(ACT_CHAOS, g_hkChaos).c_str(),
+             actionBindingLabel(ACT_MENU, g_hkMenu).c_str(), actionBindingLabel(ACT_LIST, g_hkList).c_str());
     logLine(msg);
 
     const KeroMenu page = menu::menu_create("Chaos VI");
@@ -6957,21 +7007,34 @@ void setup() {
         const char* const how = " Pick it, then press the new key, alone or with Ctrl or Shift (Alt can't, the game keeps it). "
                                 "The game gets the key too, so choose one it doesn't use. Esc keeps the old one.";
         menu::add_header(set, "Hotkeys");
-        menu::item_set_saved(menu::add_key(set, "Chaos Mode Key", (std::string("Starts and stops Chaos Mode. "
-            "If two actions share a key, Chaos Mode wins, then the menu.") + how).c_str(), g_hkChaos, onHkChaos, nullptr), 1);
-        menu::item_set_saved(menu::add_key(set, "Menu Key", (std::string("Opens and closes this menu.") + how).c_str(), g_hkMenu, onHkMenu,
-            nullptr), 1);
-        menu::item_set_saved(menu::add_key(set, "Effect List Key", (std::string("Opens the list to run any effect at will.") + how).c_str(),
-            g_hkList, onHkList, nullptr), 1);
-        const char* const clear = " Backspace clears it. Not set until you give it a key.";
-        menu::item_set_saved(menu::add_key(set, "Pause Chaos Key", (std::string("Pauses and resumes Chaos Mode: running effects switch "
-            "off and every timer holds still; resuming switches them back on for the time they had left.") + how + clear).c_str(), g_hkPause,
-            onHkPause, nullptr), 1);
-        menu::item_set_saved(menu::add_key(set, "Random Effect Key", (std::string("Starts a random effect right now, from the ones "
-            "you've given a weight, with Chaos Mode on or off.") + how + clear).c_str(), g_hkRandom, onHkRandom, nullptr), 1);
+        if (hasHostAction(ACT_CHAOS)) {
+            menu::add_info(set, "Chaos Mode Key", "Starts and stops Chaos Mode. Rebind keyboard or gamepad chords in PengVIn -> Hotkeys.",
+                onHostActionInfo, reinterpret_cast<void*>(ACT_CHAOS));
+            menu::add_info(set, "Menu Key", "Opens and closes this menu. Rebind keyboard or gamepad chords in PengVIn -> Hotkeys.",
+                onHostActionInfo, reinterpret_cast<void*>(ACT_MENU));
+            menu::add_info(set, "Effect List Key", "Opens the list to run any effect at will. Rebind keyboard or gamepad chords in PengVIn -> Hotkeys.",
+                onHostActionInfo, reinterpret_cast<void*>(ACT_LIST));
+            menu::add_info(set, "Pause Chaos Key", "Pauses and resumes Chaos Mode. Rebind keyboard or gamepad chords in PengVIn -> Hotkeys.",
+                onHostActionInfo, reinterpret_cast<void*>(ACT_PAUSE));
+            menu::add_info(set, "Random Effect Key", "Starts a random effect right now. Rebind keyboard or gamepad chords in PengVIn -> Hotkeys.",
+                onHostActionInfo, reinterpret_cast<void*>(ACT_RANDOM));
+        } else {
+            menu::item_set_saved(menu::add_key(set, "Chaos Mode Key", (std::string("Starts and stops Chaos Mode. "
+                "If two actions share a key, Chaos Mode wins, then the menu.") + how).c_str(), g_hkChaos, onHkChaos, nullptr), 1);
+            menu::item_set_saved(menu::add_key(set, "Menu Key", (std::string("Opens and closes this menu.") + how).c_str(), g_hkMenu, onHkMenu,
+                nullptr), 1);
+            menu::item_set_saved(menu::add_key(set, "Effect List Key", (std::string("Opens the list to run any effect at will.") + how).c_str(),
+                g_hkList, onHkList, nullptr), 1);
+            const char* const clear = " Backspace clears it. Not set until you give it a key.";
+            menu::item_set_saved(menu::add_key(set, "Pause Chaos Key", (std::string("Pauses and resumes Chaos Mode: running effects switch "
+                "off and every timer holds still; resuming switches them back on for the time they had left.") + how + clear).c_str(), g_hkPause,
+                onHkPause, nullptr), 1);
+            menu::item_set_saved(menu::add_key(set, "Random Effect Key", (std::string("Starts a random effect right now, from the ones "
+                "you've given a weight, with Chaos Mode on or off.") + how + clear).c_str(), g_hkRandom, onHkRandom, nullptr), 1);
+        }
         menu::add_link_action(set, "Effect Hotkeys", "Give any effect a key of its own: opens the effect list, where Enter sets an effect's key "
             "instead of running it. The keys work with Chaos Mode on or off.", onEffectHotkeys, nullptr);
-        menu::g_closeKey = hotkeyName(g_hkMenu);  // v0.11.9: the keys line said Ctrl+, after the swap, the list's key
+        menu::g_closeKey = actionBindingLabel(ACT_MENU, g_hkMenu);  // v0.11.9: the keys line said Ctrl+, after the swap, the list's key
         menu::add_header(set, "Start");
         menu::item_set_saved(menu::add_toggle(set, "Start Chaos Mode on Game Load", "Chaos Mode starts by itself 5 s after you're in the "
             "game, every time it loads. Off: it waits for its hotkey or the menu.", 0, onAutoStart, nullptr), 1);
@@ -7295,6 +7358,61 @@ extern "C" void chaos_on_key(uint8_t vk, bool down, uint16_t repeats, uint8_t mo
     g_ctrlDown = isCtrl;
     g_shiftDown = isShift;
     onKey(static_cast<DWORD>(vk), repeats, 0, FALSE, isAlt ? TRUE : FALSE, repeats > 0 ? TRUE : FALSE, down ? FALSE : TRUE);
+}
+
+extern "C" void chaos_default_hotkeys(uint8_t* vks, uint8_t* mods) {
+    if (!vks || !mods) return;
+    int codes[ACT_COUNT] = {g_hkChaos, g_hkMenu, g_hkList, g_hkPause, g_hkRandom};
+    static const char* const kIniKeys[ACT_COUNT] = {
+        "Chaos VI Settings/Chaos Mode Key",
+        "Chaos VI Settings/Menu Key",
+        "Chaos VI Settings/Effect List Key",
+        "Chaos VI Settings/Pause Chaos Key",
+        "Chaos VI Settings/Random Effect Key",
+    };
+    auto scanFile = [&](const std::wstring& path) {
+        FILE* f = _wfopen(path.c_str(), L"rb");
+        if (!f) return false;
+        char line[2048];
+        bool swapped = false;
+        std::string rawMenu, rawList;
+        while (fgets(line, sizeof line, f)) {
+            std::string s = line;
+            while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+            if (s.empty() || s[0] == '#') continue;
+            const size_t eq = s.find('=');
+            if (eq == std::string::npos) continue;
+            const std::string k = s.substr(0, eq), v = s.substr(eq + 1);
+            if (k == "Chaos VI Settings/_keys_swapped") swapped = true;
+            if (k == kIniKeys[ACT_MENU]) rawMenu = v;
+            if (k == kIniKeys[ACT_LIST]) rawList = v;
+            for (int a = 0; a < ACT_COUNT; ++a)
+                if (k == kIniKeys[a]) codes[a] = atoi(v.c_str());
+        }
+        fclose(f);
+        if (!swapped) {
+            const std::string oldMenu = std::to_string(VK_OEM_COMMA | menu::kKeyCtrl), oldList = std::to_string(VK_OEM_PERIOD | menu::kKeyCtrl);
+            if (rawMenu == oldMenu) codes[ACT_MENU] = VK_OEM_PERIOD | menu::kKeyCtrl;
+            if (rawList == oldList) codes[ACT_LIST] = VK_OEM_COMMA | menu::kKeyCtrl;
+        }
+        return true;
+    };
+    if (!scanFile(menu::iniPath())) scanFile(menu::pluginDir() + L"ChaosVI.ini");
+    for (int a = 0; a < ACT_COUNT; ++a) {
+        const int c = codes[a];
+        vks[a] = uint8_t(c & 0xFF);
+        mods[a] = ((c & menu::kKeyCtrl) ? 0x01 : 0) | ((c & menu::kKeyShift) ? 0x02 : 0);
+    }
+}
+
+extern "C" void chaos_set_action_ids(uint32_t toggle_chaos, uint32_t toggle_menu, uint32_t toggle_list,
+                                     uint32_t pause_chaos, uint32_t random_fx) {
+    const uint32_t ids[ACT_COUNT] = {toggle_chaos, toggle_menu, toggle_list, pause_chaos, random_fx};
+    for (int a = 0; a < ACT_COUNT; ++a) g_actionIds[a].store(ids[a], std::memory_order_release);
+}
+
+extern "C" void chaos_trigger_action(uint32_t slot) {
+    if (slot < uint32_t(ACT_COUNT)) g_pendingActions.fetch_or(1u << slot, std::memory_order_release);
 }
 
 extern "C" void chaos_shutdown() {

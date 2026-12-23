@@ -1,3 +1,6 @@
+use std::env;
+use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const LUA_SOURCES: &[&str] = &[
@@ -33,17 +36,91 @@ fn cpp_build(root: &Path, std_ver: &str) -> cc::Build {
     b
 }
 
+fn collect_effects(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut list: Vec<_> = entries.filter_map(Result::ok).collect();
+    list.sort_by_key(|e| e.file_name());
+    for entry in list {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if name_str.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            collect_effects(&path, base, out);
+        } else if path.is_file() {
+            let rel = path
+                .strip_prefix(base)
+                .expect("strip effects base")
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((rel, path));
+        }
+    }
+}
+
+fn write_shipped_effects(root: &Path, out: &Path) {
+    let effects_dir = root.join("effects");
+    let mut files = Vec::new();
+    collect_effects(&effects_dir, &effects_dir, &mut files);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let manifest_path = out.join("shipped_effects.rs");
+    let mut f = fs::File::create(&manifest_path).expect("create shipped_effects.rs");
+    writeln!(f, "pub const SHIPPED_EFFECTS: &[(&str, &[u8])] = &[").unwrap();
+    for (rel, abs) in &files {
+        writeln!(
+            f,
+            "    ({rel:?}, include_bytes!({:?})),",
+            abs.to_string_lossy()
+        )
+        .unwrap();
+    }
+    writeln!(f, "];").unwrap();
+}
+
+fn build_bridge(root: &Path, out: &Path) {
+    let bridge_src = root.join("port/chaos_vi_bridge.c");
+    let bridge_bin = out.join("chaos-vi-bridge");
+    let compiler = cc::Build::new()
+        .cpp(false)
+        .cargo_metadata(false)
+        .get_compiler();
+    let status = compiler
+        .to_command()
+        .arg("-O2")
+        .arg("-pthread")
+        .arg(&bridge_src)
+        .arg("-o")
+        .arg(&bridge_bin)
+        .status()
+        .expect("run C compiler for chaos-vi-bridge");
+    assert!(status.success(), "building chaos-vi-bridge failed");
+}
+
 fn main() {
-    let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
 
     println!("cargo::rerun-if-changed=port");
     println!("cargo::rerun-if-changed=data");
+    println!("cargo::rerun-if-changed=effects");
     for var in ["CC", "CXX", "CFLAGS", "CXXFLAGS"] {
         println!("cargo::rerun-if-env-changed={var}");
     }
 
-    // 1. Compile Lua 5.4.7 as C++ so Lua errors unwind C++ frames cleanly.
+    // 1. Build standalone host-network bridge executable for embedding / packaging.
+    build_bridge(&root, &out);
+
+    // 2. Generate shipped Lua effect manifest for source builds without manual asset copies.
+    write_shipped_effects(&root, &out);
+
+    // 3. Compile Lua 5.4.7 as C++ so Lua errors unwind C++ frames cleanly.
     let mut lua_b = cpp_build(&root, "c++17");
     lua_b.warnings(false).flag("-w").flag("-x").flag("c++");
     for src in LUA_SOURCES {
@@ -51,7 +128,7 @@ fn main() {
     }
     let lua_objs = lua_b.compile_intermediates();
 
-    // 2. Compile miniaudio + stb_vorbis as C.
+    // 4. Compile miniaudio + stb_vorbis as C.
     let mut audio_b = cc::Build::new();
     audio_b
         .cpp(false)
@@ -67,7 +144,7 @@ fn main() {
         .file(root.join("port/audio_impl.c"));
     let audio_objs = audio_b.compile_intermediates();
 
-    // 3. Compile Chaos VI itself.
+    // 5. Compile Chaos VI itself.
     let chaos_objs = cpp_build(&root, "c++17")
         .warnings(false)
         .flag("-Wno-write-strings")
@@ -75,7 +152,7 @@ fn main() {
         .file(root.join("port/chaos_vi.cpp"))
         .compile_intermediates();
 
-    // 4. Compile native PengVIn ABI v1 ViceHook host bridge and bundle everything.
+    // 6. Compile native PengVIn ABI v1 ViceHook host bridge and bundle everything.
     cpp_build(&root, "c++20")
         .file(root.join("port/vh_host.cpp"))
         .file(root.join("port/bridge_game.cpp"))
