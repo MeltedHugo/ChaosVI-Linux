@@ -6517,6 +6517,7 @@ constexpr const char* kVersion = "0.14.10";  // v0.13.6: here so the update chec
 bool g_pickerOpen = false;
 double g_pickerClosedAt = -1;  // the game's keyboard stays blocked a moment after closing, so Esc doesn't pause it
 std::string g_pickerSearch;
+bool g_pickerSearchActive = false;
 int g_pickerSel = 0;  // a row of the filtered list, or (v0.11.3) one of the rows above it: kRowSearch, kRowCat, kRowPack
 constexpr int kPickerRows = 16;
 constexpr int kRowSearch = -4, kRowSort = -3, kRowCat = -2, kRowPack = -1;
@@ -6576,6 +6577,7 @@ void bindKey(const KeyEv& k) {
 void closePicker() {
     g_pickerOpen = false;
     g_pickerBind = false;
+    g_pickerSearchActive = false;
     g_bindWait = -1;
     g_bindNote.clear();
     g_pickerClosedAt = g_now;
@@ -6584,6 +6586,7 @@ void openPicker(bool bind) {
     menu::close();
     g_pickerOpen = true;
     g_pickerBind = bind;
+    g_pickerSearchActive = false;
     g_bindWait = -1;
     g_bindNote.clear();
     g_pickerSearch.clear();
@@ -6671,22 +6674,30 @@ void pickerKey(const KeyEv& ev) {
     };
     switch (k.key) {
     case VK_ESCAPE: {
+        if (g_pickerSearchActive) {
+            g_pickerSearchActive = false;
+            g_pickerClosedAt = g_now;  // keep Esc release from opening pause menu
+            return;
+        }
         const bool back = g_pickerBind;
         closePicker();
         if (back) menu::open();  // Effect Hotkeys: back to Settings, where it was opened
         return;
     }
     case VK_UP:
+        g_pickerSearchActive = false;
         if (g_pickerSel > 0) --g_pickerSel;
         else if (g_pickerSel == 0) g_pickerSel = kRowPack;
         else if (g_pickerSel > kRowSearch) --g_pickerSel;
         else g_pickerSel = n ? n - 1 : kRowSearch;  // from Search: round to the last effect
         return;
     case VK_DOWN:
+        g_pickerSearchActive = false;
         if (g_pickerSel < 0) g_pickerSel = g_pickerSel == kRowPack ? (n ? 0 : kRowSearch) : g_pickerSel + 1;
         else g_pickerSel = g_pickerSel + 1 < n ? g_pickerSel + 1 : kRowSearch;  // from the last effect: round to Search
         return;
     case VK_LEFT: case VK_RIGHT: {
+        if (g_pickerSearchActive) return;
         const int dir = k.key == VK_RIGHT ? 1 : -1;
         if (g_pickerSel == kRowSort) {
             g_pickerSort = (g_pickerSort + dir + 3) % 3;
@@ -6694,11 +6705,32 @@ void pickerKey(const KeyEv& ev) {
         else if (g_pickerSel == kRowPack) cycle(g_pickerPack, int(pickerPacks().size()), dir);
         return;
     }
-    case VK_PRIOR: if (onList) g_pickerSel = std::max(0, g_pickerSel - kPickerRows); return;
-    case VK_NEXT: if (onList) g_pickerSel = std::max(0, std::min(n - 1, g_pickerSel + kPickerRows)); return;
-    case VK_HOME: g_pickerSel = kRowSearch; return;
-    case VK_END: g_pickerSel = std::max(0, n - 1); return;
+    case VK_PRIOR:
+        g_pickerSearchActive = false;
+        if (onList) g_pickerSel = std::max(0, g_pickerSel - kPickerRows);
+        return;
+    case VK_NEXT:
+        g_pickerSearchActive = false;
+        if (onList) g_pickerSel = std::max(0, std::min(n - 1, g_pickerSel + kPickerRows));
+        return;
+    case VK_HOME:
+        g_pickerSearchActive = false;
+        g_pickerSel = kRowSearch;
+        return;
+    case VK_END:
+        g_pickerSearchActive = false;
+        g_pickerSel = std::max(0, n - 1);
+        return;
     case VK_RETURN:
+        if (g_pickerSearchActive) {
+            g_pickerSearchActive = false;
+            if (n) g_pickerSel = 0;
+            return;
+        }
+        if (g_pickerSel == kRowSearch) {
+            if (!k.repeat) g_pickerSearchActive = true;
+            return;
+        }
         if (!k.repeat && g_pickerSel >= 0 && g_pickerSel < n) {
             const int i = list[size_t(g_pickerSel)];
             if (g_pickerBind) {
@@ -6711,28 +6743,27 @@ void pickerKey(const KeyEv& ev) {
         else if (!onList && n) g_pickerSel = 0;  // Enter on a filter row: down to the effects
         return;
     case VK_BACK:
+        if (!g_pickerSearchActive && g_pickerSel != kRowSearch) return;
         if (!g_pickerSearch.empty()) g_pickerSearch.pop_back();
-        if (onList) g_pickerSel = 0;
         return;
     }
-    if (k.ctrl || g_pickerSearch.size() >= 24) return;
+    if (!g_pickerSearchActive || k.ctrl || g_pickerSearch.size() >= 24) return;
     char ch = 0;
     if (k.key >= 'A' && k.key <= 'Z') ch = char(k.key - 'A' + 'a');
     else if (k.key >= '0' && k.key <= '9') ch = char(k.key);
     else if (k.key == VK_SPACE) ch = ' ';
     else if (k.key == VK_OEM_MINUS) ch = '-';
-    if (ch) {
-        g_pickerSearch += ch;
-        if (onList) g_pickerSel = 0;
-    }
+    if (ch) g_pickerSearch += ch;
 }
 
 bool pickerUses(const KeyEv& k) {  // a press the open list moves or searches with
     if (k.ctrl) return false;
     switch (k.key) {
     case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT: case VK_PRIOR: case VK_NEXT: case VK_HOME: case VK_END:
-    case VK_RETURN: case VK_BACK: case VK_ESCAPE: case VK_SPACE: case VK_OEM_MINUS: return true;
-    default: return (k.key >= 'A' && k.key <= 'Z') || (k.key >= '0' && k.key <= '9');
+    case VK_RETURN: case VK_ESCAPE: return true;
+    case VK_BACK: return g_pickerSearchActive || g_pickerSel == kRowSearch;
+    case VK_SPACE: case VK_OEM_MINUS: return g_pickerSearchActive;
+    default: return g_pickerSearchActive && ((k.key >= 'A' && k.key <= 'Z') || (k.key >= '0' && k.key <= '9'));
     }
 }
 bool isHotkey(int code) {
@@ -6833,11 +6864,18 @@ void hotkeyTick() {
                     break;
                 }
     }
-    // While either is open (and a moment after), the game gets no keyboard; with the menu, no pad d-pad, A or B either.
+    // While menus or active search/bind capture are open, keep keyboard from the game;
+    // when browsing the effect list normally, only block list navigation keys so WASD stays usable in-game.
     uint32_t block = 0;
-    if (g_pickerOpen || g_now - g_pickerClosedAt < 0.3 || menu::blocking() || peeLocked()) block |= VH_BLOCK_KEYBOARD;
+    const bool pickerLockKbd = g_pickerOpen && (g_pickerSearchActive || g_bindWait >= 0 || g_pickerBind);
+    if (pickerLockKbd || g_now - g_pickerClosedAt < 0.3 || menu::blocking() || peeLocked()) block |= VH_BLOCK_KEYBOARD;
     if (menu::blocking() || peeLocked() || (g_pickerOpen && g_pickerBind)) block |= VH_BLOCK_PAD_NAV;  // v0.13.0: the pad's d-pad, A and B too while you pee
     if (block) blockGameInput(block);
+    if (g_pickerOpen && !pickerLockKbd) {
+        for (int vk : {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_PRIOR, VK_NEXT, VK_HOME, VK_END, VK_RETURN, VK_ESCAPE})
+            blockGameKey(vk);
+        if (g_pickerSel == kRowSearch) blockGameKey(VK_BACK);
+    }
 }
 
 void drawPicker() {
@@ -6860,8 +6898,14 @@ void drawPicker() {
         const std::string pack = g_pickerPack > 0 && g_pickerPack <= int(packs.size()) ? packs[size_t(g_pickerPack - 1)] : "All";
         const int rows[4] = {kRowSearch, kRowSort, kRowCat, kRowPack};
         for (int r : rows) {
-            if (r == kRowSearch) snprintf(line, sizeof line, "Search: %s%s", g_pickerSearch.c_str(), g_pickerSel == r ? "_" : "");
-            else if (r == kRowSort) snprintf(line, sizeof line, "Sort:  < %s >", kSortNames[g_pickerSort]);
+            if (r == kRowSearch) {
+                if (g_pickerSearchActive)
+                    snprintf(line, sizeof line, "Search: %s_", g_pickerSearch.c_str());
+                else if (g_pickerSearch.empty())
+                    snprintf(line, sizeof line, g_pickerSel == r ? "Search: [Enter to type]" : "Search: (Enter)");
+                else
+                    snprintf(line, sizeof line, "Search: %s", g_pickerSearch.c_str());
+            } else if (r == kRowSort) snprintf(line, sizeof line, "Sort:  < %s >", kSortNames[g_pickerSort]);
             else if (r == kRowCat) snprintf(line, sizeof line, "Category:  < %s >", cat.c_str());
             else snprintf(line, sizeof line, "Pack:  < %s >", pack.c_str());
             if (g_pickerSel == r) drawRect(x0 - 0.004f, y - 0.003f, w + 0.008f, rowH, 0xFF4FA366);
@@ -6889,9 +6933,10 @@ void drawPicker() {
     }
     if (n == 0) drawText("Nothing matches", x0, y, 0.019f, 0xFFFFFF88, 0);
     if (g_pickerBind) {  // two lines: what the keys do, or why a press wasn't taken
-        const std::string t = g_bindWait < 0 ? "Up/Down pick, Left/Right filter, type to search. Enter sets an effect's key, Esc goes back"
-                              : !g_bindNote.empty() ? g_bindNote
-                                                    : "Press the key, with Ctrl or Shift if you like. Backspace clears it, Esc keeps the one it has";
+        const std::string t = g_bindWait >= 0 ? (!g_bindNote.empty() ? g_bindNote
+                                                                     : "Press the key, with Ctrl or Shift if you like. Backspace clears it, Esc keeps the one it has")
+                              : g_pickerSearchActive ? "Type to filter, Enter or Down to pick, Backspace deletes, Esc stops typing"
+                                                     : "Up/Down pick, Left/Right filter, Enter sets key (or types on Search), Esc goes back";
         float fy = 0.14f + h - 0.042f;
         for (const std::string& l : menu::wrap(t, 66)) {
             drawText(l.c_str(), x0, fy, 0.015f, 0xFFFFFFAA, 0);
@@ -6900,7 +6945,10 @@ void drawPicker() {
         return;
     }
     char foot[160];
-    snprintf(foot, sizeof foot, "Up/Down pick, Left/Right filter, Enter runs, type to search, Esc or %s closes", actionBindingLabel(ACT_LIST, g_hkList).c_str());
+    if (g_pickerSearchActive)
+        snprintf(foot, sizeof foot, "Type to filter, Enter/Down picks, Backspace deletes, Esc stops typing");
+    else
+        snprintf(foot, sizeof foot, "Up/Down pick, Left/Right filter, Enter runs (or activates Search), Esc or %s closes", actionBindingLabel(ACT_LIST, g_hkList).c_str());
     drawText(foot, x0, 0.14f + h - 0.040f, 0.015f,
              0xFFFFFFAA, 0);
 }
@@ -7348,7 +7396,8 @@ extern "C" void chaos_init_once() {
 extern "C" void chaos_tick(double dt) {
     const double clamped = std::min(0.25, std::max(0.0, dt));
     onTick(nullptr, clamped);
-    chaos_pengvin_sync_input(menu::g_open || g_pickerOpen, menu::g_edit != 0 || g_pickerOpen);
+    chaos_pengvin_sync_input(menu::g_open || g_pickerOpen,
+                             menu::g_edit != 0 || (g_pickerOpen && (g_pickerSearchActive || g_bindWait >= 0)));
 }
 
 extern "C" void chaos_on_key(uint8_t vk, bool down, uint16_t repeats, uint8_t modifiers) {
