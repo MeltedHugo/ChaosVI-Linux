@@ -1,0 +1,55 @@
+-- Classic top-down GTA 2 overhead camera keeping the player centered in the middle of the screen.
+local cam = 0
+
+local function canOverrideCam(me)
+    if not me or not me:exists() or PED.IS_PED_DEAD_OR_DYING(me, true) then return false end
+    if STREAMING.IS_PLAYER_SWITCH_IN_PROGRESS() or CAM.IS_SCREEN_FADED_OUT() or CAM.IS_SCREEN_FADING_OUT() then return false end
+    return true
+end
+
+local function teardown()
+    if cam ~= 0 then
+        CAM.RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0)
+        CAM.SET_CAM_ACTIVE(cam, false)
+        CAM.DESTROY_CAM(cam, false)
+        cam = 0
+    end
+    _G._chaosCustomCam = nil
+end
+
+chaos.effect{
+    name = "GTA 2",
+    category = "World",
+    type = "short",
+    desc = "Classic top-down overhead camera centered on you.",
+    usable = function()
+        return not _G._chaosCustomCam
+            and (CAM.IS_GAMEPLAY_CAM_RENDERING() or CAM.IS_CINEMATIC_CAM_RENDERING())
+            and not STREAMING.IS_PLAYER_SWITCH_IN_PROGRESS()
+            and not CAM.IS_SCREEN_FADED_OUT()
+    end,
+    start = function()
+        teardown()
+        local me = chaos.player()
+        if not canOverrideCam(me) then return end
+        cam = CAM.CREATE_CAMERA(chaos.joaat("DEFAULT_SCRIPTED_CAMERA"), true)
+        if cam == 0 then return end
+        _G._chaosCustomCam = true
+        local p = chaos.coords(me)
+        CAM.SET_CAM_COORD(cam, chaos.vec(p.x, p.y - 0.12, p.z + 28.0), false)
+        CAM.POINT_CAM_AT_ENTITY(cam, me, chaos.vec(0.0, 0.0, 0.0), true)
+        CAM.SET_CAM_ACTIVE(cam, true)
+        CAM.RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0)
+    end,
+    tick = function()
+        if cam == 0 then return end
+        local me = chaos.player()
+        if not canOverrideCam(me) then teardown(); return end
+        local m = chaos.mover()
+        local spd = (m and m:exists()) and ENTITY.GET_ENTITY_SPEED(m) or 0.0
+        local p = chaos.coords(me)
+        CAM.SET_CAM_COORD(cam, chaos.vec(p.x, p.y - 0.12, p.z + 24.0 + math.min(28.0, spd * 0.7)), false)
+        CAM.POINT_CAM_AT_ENTITY(cam, me, chaos.vec(0.0, 0.0, 0.0), true)
+    end,
+    stop = teardown,
+}
