@@ -5,6 +5,7 @@
 #include <pengvin_mod.h>
 #include <main.h>
 #include "vk_compat.h"
+#include "vulkan_fx.inc"
 
 #include <algorithm>
 #include <array>
@@ -1279,6 +1280,7 @@ extern "C" bool vh_pengvin_init(const pengvin_host_api_t* host) {
     }
 
     initDefaultNavKeys();
+    vkfx::registerHook(host);
     return true;
 }
 
@@ -1655,6 +1657,7 @@ extern "C" void vh_pengvin_shutdown() {
         }
         g_hooks_installed.clear();
     }
+    vkfx::shutdownHook(h);
     if (g_initialized.exchange(false, std::memory_order_acq_rel)) {
         chaos_shutdown();
     }

@@ -1,5 +1,10 @@
 #include "lua_natives.inc"
 
+extern "C" void chaos_vk_set_deep_fry(bool enabled, float intensity);
+extern "C" void chaos_vk_set_screen_fx(const char* name, bool enabled, float intensity);
+extern "C" void chaos_vk_clear_all_fx();
+extern "C" bool chaos_vk_pre_upscale_seen();
+
 namespace luapk {
 lua_State* L = nullptr;
 struct LuaFx { int start = LUA_NOREF, tick = LUA_NOREF, stop = LUA_NOREF, usable = LUA_NOREF; int packN = -1; };
@@ -401,6 +406,7 @@ void runTicks(double dt) {
         if (g_runs[i].tick) g_runs[i].tick(dt);
 }
 void runStopAll() {
+    chaos_vk_clear_all_fx();
     while (!g_runs.empty()) {
         const Run r = g_runs.back();
         g_runs.pop_back();
@@ -600,6 +606,29 @@ int cFirstPerson(lua_State* s) {
 }
 int cCanKickflip(lua_State* s) { return pushBool(s, kickOk()); }
 int cKickflip(lua_State*) { kickStart(); return 0; }
+int cDeepFry(lua_State* s) {
+    const bool en = on(s, 1);
+    const float intensity = float(luaL_optnumber(s, 2, 1.0));
+    chaos_vk_set_deep_fry(en, intensity);
+    static bool s_warnedNoPreUpscale = false;
+    if (en && !chaos_vk_pre_upscale_seen() && !s_warnedNoPreUpscale) {
+        s_warnedNoPreUpscale = true;
+        logLine("chaos: Deep Fried: no pre-upscale frame seen yet (upscaler pass may need to be enabled)");
+    }
+    return 0;
+}
+int cScreenFx(lua_State* s) {
+    const char* name = luaL_checkstring(s, 1);
+    const bool en = on(s, 2);
+    const float intensity = float(luaL_optnumber(s, 3, 1.0));
+    chaos_vk_set_screen_fx(name, en, intensity);
+    static bool s_warnedNoPreUpscale = false;
+    if (en && !chaos_vk_pre_upscale_seen() && !s_warnedNoPreUpscale) {
+        s_warnedNoPreUpscale = true;
+        logLine("chaos: Screen Shader: no pre-upscale frame seen yet (upscaler pass may need to be enabled)");
+    }
+    return 0;
+}
 
 // You and people: chaos.throw(entity, velocity) knocks a person (or you) down and throws them, you landing safely;
 // chaos.knockOut() makes you fall over, chaos.knockedOut(); chaos.godMode(on) (no argument: is it on).
@@ -1185,7 +1214,8 @@ void open() {
                                    {"canKickflip", cCanKickflip}, {"throw", cThrow}, {"knockOut", cKnockOut}, {"knockedOut", cKnockedOut},
                                    {"godMode", cGodMode}, {"setChaosSpeed", cSetChaosSpeed}, {"setEffectLength", cSetEffectLength},
                                    {"setComboEffects", cSetComboEffects}, {"noChaos", cNoChaos}, {"hideUi", cHideUi},
-                                   {"reinvoke", cReinvoke}, {"hasHistory", cHasHistory},
+                                   {"reinvoke", cReinvoke}, {"hasHistory", cHasHistory}, {"deepFry", cDeepFry},
+                                   {"screenFx", cScreenFx},
                                    {nullptr, nullptr}};
     luaL_newlib(L, api);
     lua_pushinteger(L, 3);  // v0.14.5: 3 (every built-in effect's helpers); v0.14.0: 2 (chaos.save / chaos.load)
@@ -1209,6 +1239,7 @@ void open() {
 // v0.12.6 (Reload Effects): nothing of Lua's still running or waiting (a coroutine, a spawn on the worker).
 bool idle() { return g_cos.empty() && g_orphans.empty(); }
 void unload() {
+    chaos_vk_clear_all_fx();
     if (L) lua_close(L);
     L = nullptr;
     g_fx.clear();
