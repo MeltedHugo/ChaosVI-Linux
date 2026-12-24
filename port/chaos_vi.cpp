@@ -6574,7 +6574,15 @@ void bindKey(const KeyEv& k) {
     g_bindNote.clear();
     if (code != menu::kCapCancel) setFxKey(i, code);
 }
+struct PickerSavedState {
+    std::string search;
+    int sel = 0, cat = 0, pack = 0, sort = 0;
+};
+PickerSavedState g_pickerSavedList, g_pickerSavedBind;
+
 void closePicker() {
+    PickerSavedState& dst = g_pickerBind ? g_pickerSavedBind : g_pickerSavedList;
+    dst = {g_pickerSearch, g_pickerSel, g_pickerCat, g_pickerPack, g_pickerSort};
     g_pickerOpen = false;
     g_pickerBind = false;
     g_pickerSearchActive = false;
@@ -6589,9 +6597,12 @@ void openPicker(bool bind) {
     g_pickerSearchActive = false;
     g_bindWait = -1;
     g_bindNote.clear();
-    g_pickerSearch.clear();
-    g_pickerSel = 0;
-    g_pickerCat = g_pickerPack = 0;
+    const PickerSavedState& src = bind ? g_pickerSavedBind : g_pickerSavedList;
+    g_pickerSearch = src.search;
+    g_pickerSel = src.sel;
+    g_pickerCat = src.cat;
+    g_pickerPack = src.pack;
+    g_pickerSort = src.sort;
 }
 void KEROSENE_CALL onEffectHotkeys(void*) { openPicker(true); }
 
