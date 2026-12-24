@@ -1,23 +1,30 @@
--- Leaves a heavy trail of blood pools and ped blood splatters while slowly draining health down to 1 HP.
-local nextSplatter, nextDmg, flashUntil = 0, 0, 0
+-- Carpets the floor everywhere you go with blood pools and decals while slowly draining health to 1 HP.
+local lastPos, nextStill, nextZone, nextDmg, flashUntil = nil, 0, 0, 0, 0
 local packs = {"BigHitByVehicle", "Fall", "Explosion_Med", "SCR_TracySplash"}
 
-local function dropPool(pos, sx, sy)
-    local p = chaos.vec(pos.x + (math.random() - 0.5) * 1.4, pos.y + (math.random() - 0.5) * 1.4, pos.z)
-    local gz = chaos.groundZ(p) or pos.z
-    local gp = chaos.vec(p.x, p.y, gz + 0.02)
+local function dropPoolAt(x, y, gz, sx, sy)
+    local gp = chaos.vec(x, y, gz + 0.02)
     GRAPHICS._ADD_BLOOD_POOL(gp, true)
     GRAPHICS._ADD_BLOOD_POOL_2(gp, sx, sy, 1.0, true, 1.0, true)
+end
+
+local function carpetBlood(me, c)
+    local gz = chaos.groundZ(c) or (c.z - 0.95)
+    GRAPHICS._ADD_BLOOD_POOLS_FOR_PED(me)
+    GRAPHICS._ADD_BLOOD_POOLS_FOR_PED_WITH_PARAMS(me, 3.6, 3.6, 1.0, 0)
+    dropPoolAt(c.x, c.y, gz, 2.8, 2.2)
+    dropPoolAt(c.x + (math.random() - 0.5) * 1.2, c.y + (math.random() - 0.5) * 1.2, gz, 2.3, 1.8)
+    dropPoolAt(c.x + (math.random() - 0.5) * 1.8, c.y + (math.random() - 0.5) * 1.8, gz, 2.0, 1.6)
 end
 
 chaos.effect{
     name = "Slow Bleeding",
     category = "Player",
     type = "long",
-    desc = "You bleed heavily across the floor and body until dropping down to 1 HP.",
+    desc = "You bleed heavily everywhere you go until dropping down to 1 HP.",
     start = function()
         local now = chaos.now()
-        nextSplatter, nextDmg, flashUntil = now + 0.1, now + 0.9, 0
+        lastPos, nextStill, nextZone, nextDmg, flashUntil = nil, 0, 0, now + 0.9, 0
     end,
     tick = function()
         local now = chaos.now()
@@ -31,13 +38,17 @@ chaos.effect{
         local me = chaos.player()
         if not me:exists() or PED.IS_PED_DEAD_OR_DYING(me, true) then return end
 
-        if now >= nextSplatter then
-            nextSplatter = now + 0.22
-            local c = chaos.coords(me)
-            GRAPHICS._ADD_BLOOD_POOLS_FOR_PED(me)
-            GRAPHICS._ADD_BLOOD_POOLS_FOR_PED_WITH_PARAMS(me, 2.8, 2.8, 1.0, 0)
-            dropPool(c, 2.4, 1.9)
-            dropPool(c, 1.8, 1.5)
+        local c = chaos.coords(me)
+        local moved = not lastPos
+            or ((c.x - lastPos.x) * (c.x - lastPos.x) + (c.y - lastPos.y) * (c.y - lastPos.y) >= 0.05)
+        if moved or now >= nextStill then
+            lastPos = c
+            nextStill = now + 0.09
+            carpetBlood(me, c)
+        end
+
+        if now >= nextZone then
+            nextZone = now + 0.30
             for z = 0, 5 do
                 PED.APPLY_PED_BLOOD_DAMAGE_BY_ZONE(me, z * 1.0, 0.5, 0.5, 1.0)
             end
