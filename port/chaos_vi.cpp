@@ -79,6 +79,7 @@ int g_multi = 1;           // meta (Combo Time): effects started each time the t
 int g_shownAs = -1;        // an effect's start can set this: the list shows that effect's name instead (the fakes)
 bool g_noChaos = false;    // meta: nothing starts when the timer runs out
 bool g_hideUi = false;     // meta: the overlay is hidden
+bool g_noPause = false;    // No Pausing effect: blocks pause & map keys
 std::vector<int> g_history;  // the last effects started (not metas), newest last
 int g_pick = 0;
 double g_now = 0, g_next = 0;
@@ -5074,6 +5075,7 @@ void stopAll() {
     g_paused = false;  // v0.14.7: a pause ends with them (they were stopped when it began)
     if (g_gravOn) gravHelper(1.f);        // v0.14.0: in case a Lua effect's stop didn't get to it
     if (g_weatherBefore) weatherRelease();
+    g_noPause = false;
     peeStop();  // Take a Piss is instant now (v0.10.22): one still waiting for its turn ends here
     luapk::runStopAll();  // v0.14.5: rains, sizes, Locked In... still on
     g_cancelling = false;
@@ -6886,6 +6888,9 @@ void hotkeyTick() {
         for (int vk : {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_PRIOR, VK_NEXT, VK_HOME, VK_END, VK_RETURN, VK_ESCAPE})
             blockGameKey(vk);
         if (g_pickerSel == kRowSearch) blockGameKey(VK_BACK);
+    }
+    if (g_noPause) {
+        for (int vk : {int(VK_ESCAPE), int('P'), int('M')}) blockGameKey(vk);
     }
 }
 

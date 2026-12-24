@@ -407,6 +407,7 @@ void runTicks(double dt) {
 }
 void runStopAll() {
     chaos_vk_clear_all_fx();
+    g_noPause = false;
     while (!g_runs.empty()) {
         const Run r = g_runs.back();
         g_runs.pop_back();
@@ -673,6 +674,7 @@ int cNoChaos(lua_State* s) {
     return 0;
 }
 int cHideUi(lua_State* s) { g_hideUi = on(s, 1); return 0; }
+int cNoPausing(lua_State* s) { g_noPause = on(s, 1); return 0; }
 int cHasHistory(lua_State* s) { return pushBool(s, !g_history.empty()); }
 int cReinvoke(lua_State*) { g_reinvokeWanted = true; return 0; }
 void metaTick() {  // from onTick, outside any Lua call
@@ -1214,6 +1216,7 @@ void open() {
                                    {"canKickflip", cCanKickflip}, {"throw", cThrow}, {"knockOut", cKnockOut}, {"knockedOut", cKnockedOut},
                                    {"godMode", cGodMode}, {"setChaosSpeed", cSetChaosSpeed}, {"setEffectLength", cSetEffectLength},
                                    {"setComboEffects", cSetComboEffects}, {"noChaos", cNoChaos}, {"hideUi", cHideUi},
+                                   {"noPausing", cNoPausing},
                                    {"reinvoke", cReinvoke}, {"hasHistory", cHasHistory}, {"deepFry", cDeepFry},
                                    {"screenFx", cScreenFx},
                                    {nullptr, nullptr}};
@@ -1240,6 +1243,7 @@ void open() {
 bool idle() { return g_cos.empty() && g_orphans.empty(); }
 void unload() {
     chaos_vk_clear_all_fx();
+    g_noPause = false;
     if (L) lua_close(L);
     L = nullptr;
     g_fx.clear();
