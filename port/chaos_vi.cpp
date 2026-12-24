@@ -44,6 +44,7 @@ struct ChaosEffect {
     const char* conflict;  // effects with the same conflict name never run at once
     int weight;            // 1-10 (0: 5)
     int startsOff;         // off (weight 0) until turned on in the menu
+    float duration;        // 0: use Timing setting; > 0: custom length in seconds
 };
 extern "C" int cvi_audio_play_utf8(const char* path, float volume);  // audio_impl.c
 extern "C" int cvi_audio_play_wav_mem(const void* data, size_t size, float volume);
@@ -1626,6 +1627,7 @@ struct Effect {
     void (*start)();
     void (*tick)(double dt);  // every frame while running; may be null
     void (*stop)();           // when it runs out or is stopped; may be null
+    float duration;           // 0: use Timing setting; > 0: fixed duration in seconds
 };
 
 int effectIndexByName(const char* name);
@@ -4975,7 +4977,8 @@ int packAdd(const ChaosEffect* d) {
     std::string desc = d->desc && *d->desc ? d->desc : "An effect from a pack.";
     if (g_loadingPack != "Chaos VI") desc += " (Pack: " + g_loadingPack + ")";
     Effect e{keep(d->name), keep(desc), keep(d->category), lens[d->length], group, kThunks[size_t(n)].usable,
-             kThunks[size_t(n)].start, kThunks[size_t(n)].tick, kThunks[size_t(n)].stop};
+             kThunks[size_t(n)].start, kThunks[size_t(n)].tick, kThunks[size_t(n)].stop,
+             d->duration > 0.f ? d->duration : 0.f};
     kEffects.push_back(e);
     kCount = int(kEffects.size());
     return 1;
@@ -5175,7 +5178,9 @@ void startEffect(int i) {
         if (g_history.size() > 10) g_history.erase(g_history.begin());
     }
     if (e.len != L_INSTANT) {
-        double len = e.len == L_SHORT ? g_shortSecs : e.len == L_LONG ? g_longSecs : g_metaSecs > 0 ? g_metaSecs : g_longSecs;
+        double len = e.duration > 0.f
+            ? double(e.duration)
+            : (e.len == L_SHORT ? g_shortSecs : e.len == L_LONG ? g_longSecs : g_metaSecs > 0 ? g_metaSecs : g_longSecs);
         if (e.len != L_META) len *= g_lenMul;
         len = std::max(1.0, len);
         g_active.push_back({i, g_now + len, len});

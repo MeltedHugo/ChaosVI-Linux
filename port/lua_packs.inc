@@ -1100,6 +1100,9 @@ int cEffect(lua_State* s) {
     lua_getfield(s, 1, "startsOff");
     d.startsOff = lua_toboolean(s, -1);
     lua_pop(s, 1);
+    lua_getfield(s, 1, "duration");
+    d.duration = lua_isnumber(s, -1) ? std::max(0.f, float(lua_tonumber(s, -1))) : 0.f;
+    lua_pop(s, 1);
     LuaFx fx;
     fx.start = optRef(s, 1, "start");
     fx.tick = optRef(s, 1, "tick");
