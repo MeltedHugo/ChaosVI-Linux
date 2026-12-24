@@ -1,5 +1,5 @@
--- Freezes the camera in place for 8 seconds while watching you walk or drive away from it.
-local cam, startAt = 0, 0
+-- Freezes the camera in place for 5 seconds while watching you walk or drive away from it.
+local cam = 0
 
 local function canOverrideCam(me)
     if not me or not me:exists() or PED.IS_PED_DEAD_OR_DYING(me, true) then return false end
@@ -21,7 +21,8 @@ chaos.effect{
     name = "Goodbye",
     category = "World",
     type = "short",
-    desc = "Leaves the camera behind for 8 seconds while you walk or drive away.",
+    duration = 5,
+    desc = "Leaves the camera behind for 5 seconds while you walk or drive away.",
     usable = function()
         return not _G._chaosCustomCam
             and (CAM.IS_GAMEPLAY_CAM_RENDERING() or CAM.IS_CINEMATIC_CAM_RENDERING())
@@ -30,7 +31,6 @@ chaos.effect{
     end,
     start = function()
         teardown()
-        startAt = chaos.now()
         local me = chaos.player()
         if not canOverrideCam(me) then return end
         cam = CAM.CREATE_CAMERA(chaos.joaat("DEFAULT_SCRIPTED_CAMERA"), true)
@@ -43,8 +43,9 @@ chaos.effect{
     end,
     tick = function()
         if cam == 0 then return end
-        if chaos.now() - startAt >= 8.0 or not canOverrideCam(chaos.player()) then teardown(); return end
-        CAM.POINT_CAM_AT_ENTITY(cam, chaos.player(), chaos.vec(0.0, 0.0, 0.5), true)
+        local me = chaos.player()
+        if not canOverrideCam(me) then teardown(); return end
+        CAM.POINT_CAM_AT_ENTITY(cam, me, chaos.vec(0.0, 0.0, 0.5), true)
     end,
     stop = teardown,
 }
