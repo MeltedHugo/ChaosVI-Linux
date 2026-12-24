@@ -1,9 +1,9 @@
--- Crops the screen into an ultra-wide horizontal strip via Vulkan pre-upscale post-processing.
+-- Inverse of Portrait Mode: blocks the center vertical strip with a black bar, leaving left and right sides visible.
 chaos.effect{
     name = "Anti-Portrait Mode",
     category = "World",
     type = "short",
-    desc = "Good luck uploading this vertically.",
+    desc = "A black vertical box blocks the center, leaving only left and right sides visible.",
     start = function() chaos.screenFx("anti_portrait", true) end,
     tick = function() chaos.screenFx("anti_portrait", true) end,
     stop = function() chaos.screenFx("anti_portrait", false) end,
