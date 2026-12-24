@@ -689,7 +689,7 @@ int cCycleCamera(lua_State* s) {
     if (inCutscene()) return pushBool(s, false);
     uint32_t* m = fp::mode();
     if (!m) return pushBool(s, false);
-    *m = (*m + 1u) % 3u;
+    *m = (*m == fp::kFirstPerson) ? 0u : fp::kFirstPerson;
     return pushBool(s, true);
 }
 int cHasHistory(lua_State* s) { return pushBool(s, !g_history.empty()); }
