@@ -1,80 +1,275 @@
 # Chaos VI Linux Port
 
-A native Linux port of **Chaos VI** (originally by **Ghostdudes**), with custom stability guards, host network/OBS bridging, and streaming enhancements.
+A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghostdudes**) with stability guards, Vulkan post-process shaders, OBS integration, and streaming voting support.
 
-## Features
+## Highlights
 
-- **148 Lua 5.4.7 Chaos Effects** (120 built-in `Chaos VI` effects + 28 in `ChaosModV Classics`, including Need for Speed, Explosive Ammo, Ghost Vehicles, Predator Attack, Weather Roulette, Flapping Doors, Brake Failure, Stuck Handbrake, Autorun, Lights Out, and more) across Meta, Peds, Player, Props, Teleport, Time, Vehicles, Weather, and World categories, with 6,831 natives exposed to Lua.
-- **Native PengVIn Mod ABI v1** (`libchaos_vi.so`) — renders the countdown bar, active effects list, splash screen, and in-game menu directly via PengVIn's Vulkan overlay.
-- **Host Network & OBS Bridge (`chaos-vi-bridge`)** — runs outside PengVIn's `CLONE_NEWNET` network sandbox (via PengVIn's `ProgramsApi` with `network = true`) to relay:
-  - **OBS Game Capture (`obs-vkcapture`)** — forwards `@/com/obsproject/vkcapture` + Vulkan DMA-BUF file descriptors (`SCM_RIGHTS`) across the network namespace boundary.
-  - **OBS Voting Ballot & `/vote` HTTP Server** — relays `http://127.0.0.1:9091` (and `9092`/`9093`) so OBS Browser Sources and external chat bridges work cleanly.
-  - **Twitch IRC Voting** — relays `irc.chat.twitch.tv:6667` into Chaos VI's chat voting thread.
-  - **Owncast Voting & Outbound Proxy (`proxy.sock`)** — exposes an HTTP `CONNECT` tunnel out of PengVIn's `CLONE_NEWNET` sandbox so Chaos VI can connect directly to remote VPS Owncast servers (over `wss://` WebSocket or `https://` Integration REST API), as well as Workshop/update checks.
-- **Mission Fail / Loading Safety Guard** — automatically stops active effects, resets time scale/gravity, and pauses the Chaos timer during screen fades, loading screens, and player death (with a 2-second grace period on return to gameplay) to prevent infinite loading screens on mission retry.
-- **Cutscene Teleport Guard** — blocks teleports during cutscenes, script camera transitions, and character switches to prevent mission softlocks.
-- **Stream-Friendly Ballot Separation** — keeps the countdown bar and active effects on your game screen while hiding the voting ballot from your game and showing it only in OBS (`http://127.0.0.1:9091`, `520 × 400`).
+- **172 Lua Chaos Effects** across 9 categories (120 in `Chaos VI`, 52 in `ChaosModV Classics`), including 25 real-time Vulkan screen shader effects.
+- **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
+- **Streaming & Voting Ready** — supports **Twitch**, **Owncast** (public guest WebSocket or Integration token), and **TikTok** voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
+- **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
 
-## Default Controls
+## Controls
 
-- **`Ctrl + L`** — Toggle Chaos Mode on/off
-- **`Ctrl + .`** — Open Chaos VI menu
-- **`Ctrl + ,`** — Open searchable Effect List
-- *(Unbound by default)* — Pause / Resume Chaos, Trigger Random Effect
+- **`Ctrl + L`** — Toggle Chaos Mode
+- **`Ctrl + .`** — Open Chaos VI Menu
+- **`Ctrl + ,`** — Open Effect List
+- *(Configurable in **PengVIn → Hotkeys**; per-effect hotkeys in **Chaos VI Settings → Hotkeys**.)*
 
-*(All five global hotkeys are registered with **PengVIn → Hotkeys** and can be rebound to any keyboard or gamepad chord there; existing `ChaosVI.ini` hotkey overrides migrate automatically as defaults. Individual per-effect keys can still be set in-game under **Chaos VI Settings → Hotkeys → Effect Hotkeys**.)*
+## Installation
 
-## Quick Install (Prebuilt Release)
+### Prebuilt Release
 
-Download `chaos-vi-linux-x86_64.tar.gz` from the [GitHub Releases](https://github.com/MeltedHugo/ChaosVI-Linux/releases) page and extract it into your PengVIn mods folder:
+Download `chaos-vi-linux-x86_64.tar.gz` from [GitHub Releases](https://github.com/MeltedHugo/ChaosVI-Linux/releases) and extract into your PengVIn mods directory:
 
 ```bash
 mkdir -p ~/.local/share/PengVIn/mods
 tar -xzf chaos-vi-linux-x86_64.tar.gz -C ~/.local/share/PengVIn/mods
 ```
 
-*(Enable **Chaos VI** in PengVIn after extracting — packaged `mod.toml` files default to `enabled = false`. User settings (`ChaosVI.ini`), pack data, and Workshop downloads are stored in PengVIn's persistent mod data folder.)*
+Enable **Chaos VI** in PengVIn (`enabled = false` by default). Settings (`ChaosVI.ini`) are stored in PengVIn's persistent mod data folder.
 
-## Building & Installing from Source
+### From Source
 
-### Prerequisites
-
-- Rust toolchain (`cargo`, edition 2024)
-- GCC / G++ (`cc`, `c++`) and `libcurl` development headers
-- PengVIn Mod SDK & ViceHook SDK headers are vendored in `sdk/`
-
-### Build & Install (One Command)
+Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 
 ```bash
-./install.sh            # release build + install to ~/.local/share/PengVIn/mods/chaos-vi
-./install.sh --quick    # faster incremental dev build + install
-./install.sh --lua-only # sync Lua effects & mod.toml without recompiling C++/Rust
+./install.sh            # Release build + install
+./install.sh --quick    # Fast dev build + install
+./install.sh --lua-only # Sync Lua effects & mod.toml only
 ```
 
-*(Override the target directory with `PENGVIN_MOD_DIR=/path/to/mods/chaos-vi ./install.sh`.)*
+## Streaming & Voting (Optional)
 
-### 4. OBS & Voting Setup (Optional)
+- **OBS Game Capture:** Install `obs-vkcapture` and set `OBS_VKCAPTURE = "1"` under `[driver.env]` in `~/.config/PengVIn/config.toml`.
+- **OBS Ballot Overlay:** Enable a voting source in **Chaos VI Menu → Voting**, keep **Show Overlay** ON (and **Show Votes On Screen** OFF for OBS-only ballots), and add an OBS Browser Source for `http://127.0.0.1:9091` (`520 × 400`).
+- **Owncast (Remote VPS):** Set your **Owncast URL** (e.g. `https://stream.example.com`) and enable **Owncast Voting**. Leave **Owncast Token** blank for public chat (`POST /api/chat/register` + WebSocket), or paste an Admin Integration Access Token (`HAS_ADMIN_ACCESS`) if required.
 
-- **Game Capture (`obs-vkcapture`):** Install `obs-vkcapture`, add a **Game Capture** source in OBS, and add `OBS_VKCAPTURE = "1"` under `[driver.env]` in `~/.config/PengVIn/config.toml`.
-- **Voting Ballot Overlay:** Leave **Show Overlay** ON and **Show Votes On Screen** OFF in Chaos VI, enable **Twitch Voting**, **Owncast Voting**, or **TikTok Voting**, and add a Browser Source in OBS pointing to `http://127.0.0.1:9091` (`520 × 400`).
-- **Owncast Voting (Remote VPS):**
-  1. Open the Chaos VI menu (`Ctrl + .`) → **Voting**, turn on **Owncast Voting**, and set **Owncast URL** (e.g. `https://stream.example.com`).
-  2. For public Owncast chat, leave **Owncast Token** blank — Chaos VI automatically registers a guest session (`POST /api/chat/register`) and reads live votes over WebSocket (`wss://<host>/ws`).
-  3. If your Owncast server requires chat authentication (or you prefer polling the Integration API), paste an Integration Access Token (`HAS_ADMIN_ACCESS` from Owncast Admin → *Integrations → Access Tokens*) into **Owncast Token** (masked in the menu) or set `Chaos VI/Owncast Token=...` in `ChaosVI.ini` (inside PengVIn's mod data directory).
+---
 
-## Project Structure
+## Effects (172)
 
-- `src/lib.rs` — Rust PengVIn Mod ABI v1 entry point (`declare_mod!`) and host bridge lifecycle manager.
-- `build.rs` — Compiles Lua 5.4.7 (as C++), `miniaudio` + `stb_vorbis`, `chaos_vi.cpp`, `vh_host.cpp`, and `bridge_game.cpp` into `libchaos_vi.so`.
-- `port/` — Linux / PengVIn port layer, ViceHook host shim (`vh_host.cpp`), Win32/VK compatibility headers, Chaos VI core (`chaos_vi.cpp`), Owncast client (`owncast.inc`), Lua pack loader (`lua_packs.inc`), and network bridge (`chaos_vi_bridge.c`, `bridge_game.cpp`).
-- `effects/` — Lua effect packs (`Chaos VI/` and `ChaosModV Classics/`).
-- `data/` — native table (`lua_natives.inc`) and vehicle/ped/weapon/outfit catalog `.inc` tables.
-- `vendor/` — Vendored Lua 5.4.7 (`lua/`) and audio library (`audio-lib/`).
-- `sdk/` — Vendored PengVIn Mod SDK (`pengvin-mod/`) and Linux ViceHook headers (`vicehook/inc/`).
-- `mod.toml` — PengVIn mod manifest (`network = true` required for `chaos-vi-bridge`).
+### Meta (10)
 
-## Credits
+| Effect | Type | Description |
+| --- | --- | --- |
+| 0.5x Chaos Speed (Meta) | `meta` | The timer to the next effect runs at half speed. |
+| 0.5x Effect Duration (Meta) | `meta` | New effects run for half their time. |
+| 2x Chaos Speed (Meta) | `meta` | The timer to the next effect runs twice as fast. |
+| 2x Effect Duration (Meta) | `meta` | New effects run for double their time. |
+| 5x Chaos Speed (Meta) | `meta` | The timer to the next effect runs five times as fast. |
+| Combo Time (Meta) | `meta` | Each time the timer runs out, two more random effects come with the new one. |
+| Double Combo Time (Meta) | `meta` | Each time the timer runs out, four more random effects come with the new one. |
+| No Chaos (Meta) | `meta` | The timer stops and every effect ends; nothing starts until it's over. Enjoy the quiet. |
+| Re-Invoke Recent Effects (Meta) | `instant` | The last three effects happen again. |
+| What's Happening? (Meta) | `meta` | The timer bar and the effect list are replaced by just "What's Happening?". |
 
-- **Chaos VI** originally created by **Ghostdudes**.
-- Linux PengVIn port & customizations by **Ember**.
-- See `LICENSE` and `THIRD_PARTY_NOTICES.md` for third-party licenses.
+### Peds (23)
+
+| Effect | Type | Description |
+| --- | --- | --- |
+| Animal Rain | `short` | Animals of every kind fall from the sky around you: gators, sharks, flamingos, frogs... |
+| Dance Party | `short` | Everyone on foot around you (you included, cancellable by moving) starts dancing. |
+| Everyone Flees | `short` | Everyone runs from you, drivers too. |
+| Everyone Hates You | `long` | Everyone nearby comes at you with their fists. |
+| Everyone Is Huge | `long` | Everyone grows to twice their size, you included. |
+| Everyone Is Small | `long` | Everyone shrinks to half size, you included. |
+| Everyone Jumps | `short` | Everyone on foot around you keeps jumping. |
+| Everyone Out | `instant` | Everyone in the vehicles around you gets out. |
+| Explosive Peds | `short` | Anyone near you who gets hurt, knocked over or killed blows up. |
+| Frozen Peds | `short` | Everyone around you is stuck where they stand, drivers and their cars too. |
+| Grenade Launchers For Everyone | `instant` | You and everyone around you get a grenade launcher. |
+| Ignite Peds | `instant` | People around you catch fire, drivers too. |
+| Ignored by Everyone | `long` | NPCs and police act like you aren't even there. |
+| Invincible Peds | `long` | Nobody around you can be hurt. |
+| Invisible Peds | `long` | Everyone around you turns invisible. |
+| Obliterate Nearby Peds | `instant` | The people nearest you blow up. |
+| One-Punch Peds | `short` | NPC melee punches kill you in a single hit. |
+| Ped Rain | `short` | People of every kind fall from the sky around you: cops, gang members, tourists, story characters... |
+| Peds Go Flying | `short` | Everyone on foot around you is knocked off their feet and sent flying, high and away from you, and anyone who comes near after. |
+| Peds Riot | `long` | Every NPC within about 120 m gets a random set of weapons and fights the nearest other one, and you. |
+| Predator Attack | `short` | Aggressive panthers and bears hunt you down, then scatter or chase NPCs once over. |
+| Spawn Police | `instant` | A cop or two appear right next to you, and they're after you. |
+| Surprise Passengers | `instant` | People nearby are suddenly sitting in your vehicle's free seats. |
+
+### Player (34)
+
+| Effect | Type | Description |
+| --- | --- | --- |
+| 1HP | `instant` | Your health drops to 1: the next hit takes you down. |
+| Animal Planet | `long` | You become a random animal (a water one if you're swimming) until it runs out, then yourself again. In a vehicle you land on its roof. |
+| Autorun | `short` | You never stop sprinting forward on foot. |
+| Big Head Mode | `long` | Your head grows to cartoon size. |
+| Drunk | `long` | You've had a few too many. |
+| Explosive Ammo | `short` | Your bullets explode where you aim. |
+| First Person | `short` | The camera goes into first person until it runs out. |
+| Forced Aim | `short` | You can't stop aiming while holding a firearm. |
+| Full Heal | `instant` | Health back to full. |
+| Ghostly | `long` | You and your vehicle turn half see-through like a ghost. |
+| God Mode | `short` | Nothing hurts you for a while. |
+| Huge Player | `long` | You grow to twice your size. |
+| Ignite Player | `short` | You're on fire, and it keeps burning. |
+| Invisible | `long` | You can't be seen. |
+| Kickflip | `instant` | You, or your vehicle, pop up, do a barrel roll, land and carry on. |
+| Little Fella | `long` | You shrink to half your size. |
+| Most Wanted | `instant` | Five stars. |
+| Never Wanted | `long` | The police lose interest in you. |
+| No Health Regen | `long` | Your health stops regenerating. |
+| No Sprint or Jump | `long` | You can't run or jump. |
+| Pacifist | `long` | Hurt anyone, or any animal, and you burn to death. Shoot all you like: just don't hit anything alive. |
+| Ragdoll | `instant` | You fall over for a few seconds. |
+| Random Outfit | `instant` | You're dressed in a random outfit from the game's clothes: top, legs and shoes, maybe a jacket, hat or glasses. |
+| Randomize Loadout | `instant` | Your weapons are swapped for a random set: at least one, some places left empty. |
+| Recoil Chaos | `short` | Every shot kicks you hard backward. |
+| Sideways Yeet | `instant` | You're flung about 30 m to one side as a ragdoll (in a vehicle, it is). You land safely. |
+| Small Head Mode | `long` | Your head shrinks to a tiny pea. |
+| Suspect Is a Furry | `long` | You put on a fursuit head, and the police want you: +3 stars. Off again when it runs out (the stars stay). |
+| Take a Piss | `instant` | You stop right where you are and take a leak. You can't move until you're done. |
+| Teleport Into Nearby Vehicle | `instant` | You're put in the nearest other vehicle: at the wheel if there's room, the driver thrown out if not. In a vehicle already, you jump to the next one. |
+| Trigger Happy | `short` | Equips a gun (or gives you a pistol) with infinite ammo and won't let you stop firing. |
+| Wanted: +2 Stars | `instant` | The police take an interest. |
+| Who Am I? | `long` | You wear a random stranger's look until it runs out: a man's as Jason, a woman's as Lucia. You're still you to the game (missions, phone, shops), and your own look comes back at the end. |
+| Yeet | `instant` | You're thrown about 30 m into the air as a ragdoll (in a vehicle, it is). You land safely. |
+
+### Props (1)
+
+| Effect | Type | Description |
+| --- | --- | --- |
+| Invisible Wall | `instant` | An invisible wall pops up right in front of you. Watch out. |
+
+### Teleport (16)
+
+| Effect | Type | Description |
+| --- | --- | --- |
+| Fake Fake Fake Fake Teleport | `instant` | There, back, there, back... and there for real this time. Probably. |
+| Fake Fake Fake Teleport | `instant` | There, back, there for real... and back again. |
+| Fake Fake Teleport | `instant` | A fake teleport that sends you back... then takes you there for real. |
+| Fake Teleport | `instant` | Shows as a real teleport and takes you there; a few seconds later you're back where you were. |
+| Teleport a Few Meters | `instant` | You blink a couple of metres away. |
+| Teleport to Allied Crystal Stadium | `instant` | You're taken to Allied Crystal Stadium. |
+| Teleport to Buckskin Swamp | `instant` | You're dropped in Buckskin Swamp. Mind the gators. |
+| Teleport to Dawson Dam | `instant` | You're taken to Dawson Dam. |
+| Teleport to Leonida State Prison | `instant` | You're taken to Leonida State Prison. |
+| Teleport to Mile Zero Air Station | `instant` | You're taken to Mile Zero Air Station. |
+| Teleport to the Lighthouse | `instant` | You're taken to the lighthouse in Lummox County. |
+| Teleport to the Quarry | `instant` | You're taken to the quarry. |
+| Teleport to Tortoise Head Power Station | `instant` | You're taken to Tortoise Head Power Station. |
+| Teleport to Waypoint | `instant` | You're taken to the waypoint on your map. |
+| Teleport to Wild Hog Point | `instant` | You're taken to Wild Hog Point. |
+| Teleporter Malfunction | `short` | You keep blinking to random spots around the area. |
+
+### Time (8)
+
+| Effect | Type | Description |
+| --- | --- | --- |
+| Bullet Time | `short` | The game runs at a quarter speed. |
+| Fake Crash | `instant` | The game freezes, stutters, turns into a slideshow or crawls to a stop... then carries on. |
+| Freeze Clock | `long` | The time of day freezes in place. |
+| High Noon | `instant` | It's suddenly noon. |
+| Midnight | `instant` | It's suddenly midnight. |
+| Slow Motion | `short` | The game runs at half speed. |
+| Superhot | `long` | Time only moves when you move or act. |
+| Time Lapse | `short` | The clock races: a whole day in seconds. |
+
+### Vehicles (41)
+
+| Effect | Type | Description |
+| --- | --- | --- |
+| 2.5x Vehicle Power | `short` | Your vehicle gets 2.5x engine power. |
+| 30 MPH Limit | `long` | No vehicle around you, yours included, goes faster than 30 mph. |
+| Beyblade | `short` | Every vehicle within 400 m spins like a top, boats too: parked ones and NPCs', not yours. |
+| Boomazoom | `instant` | Your ride becomes a Boomazoom mobility scooter. On foot you get one wherever you are: walking, swimming, falling or flying through the air (you keep going, on the scooter). |
+| Brake Failure | `short` | Your vehicle's brakes stop working. |
+| Detonate Current Vehicle | `instant` | Your vehicle beeps for 5 seconds, faster and faster, then blows up. Get out! |
+| Doors Fall Off | `instant` | Your vehicle's doors, hood and trunk come off. |
+| Ejector Seat | `instant` | Out of your vehicle and straight up. You land safely. |
+| Erratic Drivers | `short` | NPC drivers around you suddenly swerve, floor it or slam the brakes. |
+| Exploding Traffic | `instant` | Every vehicle around you blows up. |
+| Flapping Doors | `short` | Your vehicle's doors, hood and trunk keep flapping open and shut. |
+| Flapping Traffic Doors | `short` | Every vehicle around you flaps its doors, hood and trunk like wings. |
+| Flat Tire | `instant` | One of your vehicle's tires blows out down to the rim. |
+| Flip Vehicle | `instant` | Your vehicle flips upside down, still going (already upside down, it's turned back over). |
+| Full Acceleration | `short` | Your vehicle won't stop speeding up. |
+| Ghost Vehicles | `short` | Traffic turns invisible (floating passengers) and passes straight through you. |
+| Invisible Traffic | `long` | Other vehicles around you turn invisible. |
+| Jumpy Traffic | `short` | Every vehicle around you, yours too, keeps hopping. |
+| Kill Engine | `instant` | Your engine dies. |
+| Kill Traffic Engines | `instant` | Every other vehicle's engine around you dies. |
+| Launch Traffic | `short` | Every vehicle around you is thrown high into the sky, and every one you come near after. |
+| Lifted Traffic | `long` | Every vehicle around you is lifted: ride height 50 front and rear, NVSpeed Off-Road Tires and Race Prep 25 wheels. Their own parts come back after. |
+| Lock All Vehicles | `long` | Every vehicle around you is locked: no stealing. |
+| Locked In | `short` | You can't get out of your vehicle until it runs out: the doors lock and you're put back in if you leave. |
+| Musical Chairs | `instant` | You swap to another free seat in your vehicle. |
+| Need for Speed | `short` | Stay above 25 mph while driving or your vehicle blows up (4 s grace period). |
+| Pop Tires of Every Vehicle | `short` | Every tire of every vehicle around you bursts, yours too, and keeps bursting on any that comes near. |
+| Random Upgrade Current Vehicle | `instant` | Your vehicle gets random parts from the ones it takes: body kit, rims, tires, paint, livery, lights, tint, engine... |
+| Random Upgrade Traffic | `short` | Every vehicle within 200 m, and every one you come near, gets random parts: body kit, rims, tires, paint, livery... |
+| Random Vehicle | `instant` | The car you're in turns into a random other vehicle (any but trailers and trains) in a random version: you, your passengers and your speed carry over, and it starts without a key. On foot you get one where you are, and keep going in it. |
+| Remove Current Vehicle | `instant` | Your vehicle vanishes and you fly on at its speed. You land safely. |
+| Repair All Vehicles | `instant` | Every vehicle around you, yours too, is good as new. |
+| Running on Fumes | `instant` | Your vehicle's tank drops to 5%. |
+| Spawn Tanks | `instant` | Four hostile tanks surround you. |
+| Stuck Handbrake | `short` | Your vehicle's handbrake jams on once you start moving. |
+| Stuck Horn | `short` | Your vehicle's horn won't stop blaring. |
+| Traffic Magnet | `long` | Every driver around you tries to drive into you. |
+| Turbo Boost | `instant` | Your vehicle shoots forward. |
+| Unlatched Doors | `long` | All vehicle doors are unlatched and swing loose as cars turn and brake. |
+| Vehicle Rain | `short` | Vehicles of every kind fall from the sky around you, each in a random version (police, taxi, liveries...). |
+| Vehicles Explode on Impact | `short` | Any vehicle near you that crashes blows up, yours too. |
+
+### Weather (6)
+
+| Effect | Type | Description |
+| --- | --- | --- |
+| Extreme Wind | `long` | Gale-force winds whip across the city and push everything sideways. |
+| Hurricane | `long` | Hurricane weather. |
+| Pea Soup | `long` | Thick fog. |
+| Sandstorm | `long` | A sandstorm. |
+| Thunderstorm | `long` | A thunderstorm rolls in. |
+| Weather Roulette | `short` | The weather goes haywire and keeps changing every few seconds. |
+
+### World (33)
+
+| Effect | Type | Description |
+| --- | --- | --- |
+| "It's easier to aim", they said | `short` | 4:3 stretched resolution for maximum competitive focus. |
+| 4K RTX Realistic ENB Simulator | `short` | Hyper-contrasty photorealistic reshade preset. |
+| Anti-Gravity Zone | `short` | People and vehicles around you float up and hang in the air. |
+| Anti-Portrait Mode | `short` | Good luck uploading this vertically. |
+| BLOOOOOM | `short` | Recorded in 2008 racing game bloom. |
+| Creepypasta Mode | `short` | Hyper-realistic blood vignette straight from 2011. |
+| Deep Fried | `short` | Cranks contrast, saturation, and crunch to meme levels. |
+| DVD Screensaver | `short` | Hope the bouncing box hits the corner. |
+| Earthquake | `short` | The ground shakes: camera jolts, cars bounce, people stumble. |
+| Explosion Ahead | `instant` | A small explosion 15 m in front of you. |
+| Flip Screen | `short` | Everything on your screen is upside down. |
+| FuuF | `short` | Symmetry mode: right half mirrored across the screen. |
+| Hyper LSD Mode | `short` | Reality melts into high-speed rainbow waves. |
+| Lights Out | `long` | City streetlights, headlights and police light bars go dark. |
+| Literal Tunnel Vision | `short` | You can only see through a small peephole in the center. |
+| Low Gravity | `long` | A quarter of normal gravity: huge jumps, slow falls, floaty cars. |
+| Low Res Gaming | `short` | Drops your effective resolution to chunky 90p blocks. |
+| LSD Trip | `short` | Psychedelic shifting rainbow colors. |
+| Meteor Shower | `short` | Explosions rain down around you (not too close). |
+| Mirrored | `short` | Left is right and right is left. |
+| Negative | `short` | All colors are inverted like a photo negative. |
+| Night Vision | `short` | Bright green night-vision goggles mode. |
+| No Signal | `short` | Heavy TV static noise across the whole screen. |
+| Noire | `short` | Black and white detective film look. |
+| Pink | `short` | Everything turns aggressively pink. |
+| Piss Filter | `short` | 2008 racing game color grading. |
+| Portrait Mode | `short` | Ready for vertical short-form uploads. |
+| Real VR Experience | `short` | Put on your cardboard headset. |
+| ScreercS | `short` | Symmetry mode: left half mirrored across the screen. |
+| Shockwave | `instant` | Everything around you is blown away. |
+| Very Low Res Gaming | `short` | Drops your effective resolution to giant 38p blocks. |
+| Virtual Boy | `short` | 1995 migraine simulator in glorious red and black. |
+| Zero Gravity | `short` | Vehicles drift off the ground and a jump floats you away. You land safely. |
+
+---
+
+## Credits & License
+
+- **Chaos VI** originally created by **Ghostdudes**
+- Linux PengVIn port & additions by **Ember**
+- See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
