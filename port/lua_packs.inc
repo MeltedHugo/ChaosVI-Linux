@@ -180,6 +180,35 @@ void KEROSENE_CALL spawnJob(void* p) {
         r->done = true;
         return;
     }
+    if (r->kind == 4) {  // chaos.dressDefault: puts the ped model's default story look (look 0) + fallback outfit on
+        const char* why = "";
+        const uint64_t m = exists(r->target) ? vh::invoke<uint64_t>(kGetEntityModel, r->target) : 0;
+        const bool wearOk = m && looks::wearFrom(r->target, m, 0, &why);
+        std::vector<looks::Piece> wornNow;
+        int cov = 0;
+        if (exists(r->target) && looks::worn(r->target, &wornNow)) cov = coveringCount(wornNow);
+        int extra = 0;
+        if (exists(r->target) && cov == 0) {
+            static const uint64_t jason = modelKey("player_story000_01");
+            const int gender = (m == jason) ? 1 : 2;
+            for (int slot : {0, 2, 3}) {
+                const OutfitPick pk = pickOutfit(slot, gender, 0);
+                if (!pk.item) continue;
+                const char* w2 = "";
+                if (pk.pack ? wearExtra(r->target, pk.item, pk.pack, gender) : looks::wearItem(r->target, pk.item, &w2, 30)) ++extra;
+            }
+            wornNow.clear();
+            if (looks::worn(r->target, &wornNow)) cov = coveringCount(wornNow);
+        }
+        char dm[220];
+        snprintf(dm, sizeof dm, "chaos: dressDefault: wearFrom=%s (%s) worn=%zu cov=%d fallback=%d",
+                 wearOk ? "ok" : "no", why && *why ? why : "ok", wornNow.size(), cov, extra);
+        logLine(dm);
+        if (exists(r->target)) ENTITY::SET_ENTITY_VISIBLE(r->target, TRUE);
+        r->out = (wearOk || cov > 0) && exists(r->target) ? r->target : Entity{};
+        r->done = true;
+        return;
+    }
     vh::invoke<void>(kRequestModel, r->key, FALSE);
     for (int waited = 0; waited < 8000 && !bool8(vh::invoke<uint64_t>(kHasModelLoaded, r->key)); waited += 50) {
         WAIT(50);
@@ -285,7 +314,7 @@ void tick() {
                 g_cos[k] = c;
                 continue;
             }
-            if (c.req->kind == 3) lua_pushboolean(c.th, c.req->out.valid());  // chaos.giveWeapon
+            if (c.req->kind >= 3) lua_pushboolean(c.th, c.req->out.valid());  // chaos.giveWeapon / chaos.dressDefault
             else if (c.req->out.valid()) pushEntity(c.th, c.req->out);
             else lua_pushnil(c.th);
             nargs = 1;
@@ -367,6 +396,20 @@ int cGiveWeapon(lua_State* s) {
     r->weapon = lua_type(s, 2) == LUA_TSTRING ? joaat(lua_tostring(s, 2)) : uint32_t(luaL_checkinteger(s, 2));
     r->what = "a weapon";
     if (!r->target.valid() || !r->weapon || !postJob(spawnJob, r)) {
+        delete r;
+        lua_pushboolean(s, 0);
+        return 1;
+    }
+    lua_pushlightuserdata(s, r);
+    return lua_yield(s, 1);
+}
+int cDressDefault(lua_State* s) {
+    if (!lua_isyieldable(s)) return luaL_error(s, "dressDefault only works in start, stop or chaos.run (it waits for the game)");
+    auto* r = new SpawnReq;
+    r->kind = 4;
+    r->target = toEntity(s, 1);
+    r->what = "a look";
+    if (!r->target.valid() || !postJob(spawnJob, r)) {
         delete r;
         lua_pushboolean(s, 0);
         return 1;
@@ -1254,7 +1297,7 @@ void open() {
                                    {"spawnObject", cSpawnObject}, {"mover", cMover}, {"pedsWide", cPedsWide},
                                    {"vehiclesWide", cVehiclesWide}, {"objects", cObjects}, {"canScan", cCanScan}, {"setWeather", cSetWeather},
                                    {"clearWeather", cClearWeather}, {"gravity", cGravity}, {"canScale", cCanScale},
-                                   {"setScale", cSetScale}, {"clearScale", cClearScale}, {"save", cSave}, {"load", cLoad}, {"probe", cProbe}, {"giveWeapon", cGiveWeapon}, {"weapons", cWeapons},
+                                   {"setScale", cSetScale}, {"clearScale", cClearScale}, {"save", cSave}, {"load", cLoad}, {"probe", cProbe}, {"giveWeapon", cGiveWeapon}, {"dressDefault", cDressDefault}, {"weapons", cWeapons},
                                    {"teleport", cTeleport}, {"teleporting", cTeleporting}, {"canTeleport", cCanTeleport},
                                    {"groundZ", cGroundZ}, {"groundOffset", cGroundOffset}, {"showAs", cShowAs}, {"reveal", cReveal},
                                    {"rain", cRain}, {"stopRain", cStopRain}, {"changeBody", cChangeBody}, {"restoreBody", cRestoreBody},
