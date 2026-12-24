@@ -4,7 +4,7 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 ## Highlights
 
-- **252 Lua Chaos Effects** across 9 categories (120 in `Chaos VI`, 132 in `ChaosModV Classics`), including 26 real-time Vulkan screen shader effects.
+- **254 Lua Chaos Effects** across 9 categories (120 in `Chaos VI`, 134 in `ChaosModV Classics`), including 26 real-time Vulkan screen shader effects.
 - **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
 - **Streaming & Voting Ready** — supports **Twitch**, **Owncast** (public guest WebSocket or Integration token), and **TikTok** voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
 - **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
@@ -47,7 +47,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 
 ---
 
-## Effects (252)
+## Effects (254)
 
 ### Meta (11)
 
@@ -65,7 +65,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Re-Invoke Recent Effects (Meta) | `instant` | The last three effects happen again. |
 | What's Happening? (Meta) | `meta` | The timer bar and the effect list are replaced by just \ |
 
-### Peds (33)
+### Peds (35)
 
 | Effect | Type | Description |
 | --- | --- | --- |
@@ -82,6 +82,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Explosive Peds | `short` | Anyone near you who gets hurt, knocked over or killed blows up. |
 | Frozen Peds | `short` | Everyone around you is stuck where they stand, drivers and their cars too. |
 | Grenade Launchers For Everyone | `instant` | You and everyone around you get a grenade launcher. |
+| Here Piggy Piggy Piggy | `instant` | Spawns 10 hostile wild boars around you. |
 | Ignite Peds | `instant` | People around you catch fire, drivers too. |
 | Ignored by Everyone | `long` | NPCs and police act like you aren't even there. |
 | Inaccurate Peds | `short` | Stormtrooper aim — NPCs miss almost everything and fire mostly blanks. |
@@ -89,6 +90,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Invisible Peds | `long` | Everyone around you turns invisible. |
 | Kill All Cops | `instant` | Every nearby police officer drops dead. |
 | Kill All Nearby Peds | `instant` | Everyone nearby drops dead silently. |
+| Lovers to Enemies | `instant` | Your partner spawns 20 m away armed with a rocket launcher and tries to kill you. |
 | Mitosis on Ped Death | `long` | Killed NPCs split into two replacements. |
 | Obliterate Nearby Peds | `instant` | The people nearest you blow up. |
 | One-Punch Peds | `short` | NPC melee punches kill you in a single hit. |
