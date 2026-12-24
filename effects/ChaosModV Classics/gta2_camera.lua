@@ -1,5 +1,5 @@
--- Classic top-down GTA 2 overhead camera keeping the player centered in the middle of the screen.
-local cam = 0
+-- Classic top-down GTA 2 overhead camera locked to world north (never rotates) with player dead-center.
+local cam, downPitch = 0, -math.pi * 0.499
 
 local function canOverrideCam(me)
     if not me or not me:exists() or PED.IS_PED_DEAD_OR_DYING(me, true) then return false end
@@ -21,7 +21,7 @@ chaos.effect{
     name = "GTA 2",
     category = "World",
     type = "short",
-    desc = "Classic top-down overhead camera centered on you.",
+    desc = "Fixed top-down overhead camera centered on you that never rotates.",
     usable = function()
         return not _G._chaosCustomCam
             and (CAM.IS_GAMEPLAY_CAM_RENDERING() or CAM.IS_CINEMATIC_CAM_RENDERING())
@@ -35,9 +35,16 @@ chaos.effect{
         cam = CAM.CREATE_CAMERA(chaos.joaat("DEFAULT_SCRIPTED_CAMERA"), true)
         if cam == 0 then return end
         _G._chaosCustomCam = true
+        -- Probe whether SET_CAM_ROT expects degrees (~-89.4) or radians (~-1.56) cleanly without ambiguity.
+        CAM.SET_CAM_COORD(cam, chaos.vec(0.0, 0.0, 100.0), false)
+        CAM.POINT_CAM_AT_COORD(cam, chaos.vec(0.0, 1.0, 0.0))
+        local sample = CAM.GET_CAM_ROT(cam, 2)
+        CAM.STOP_CAM_POINTING(cam)
+        downPitch = (math.abs(sample.x) > 10.0) and -89.9 or (-math.pi * 0.499)
+
         local p = chaos.coords(me)
-        CAM.SET_CAM_COORD(cam, chaos.vec(p.x, p.y - 0.12, p.z + 28.0), false)
-        CAM.POINT_CAM_AT_ENTITY(cam, me, chaos.vec(0.0, 0.0, 0.0), true)
+        CAM.SET_CAM_COORD(cam, chaos.vec(p.x, p.y, p.z + 28.0), false)
+        CAM.SET_CAM_ROT(cam, chaos.vec(downPitch, 0.0, 0.0), 2, false)
         CAM.SET_CAM_ACTIVE(cam, true)
         CAM.RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0)
     end,
@@ -48,8 +55,8 @@ chaos.effect{
         local m = chaos.mover()
         local spd = (m and m:exists()) and ENTITY.GET_ENTITY_SPEED(m) or 0.0
         local p = chaos.coords(me)
-        CAM.SET_CAM_COORD(cam, chaos.vec(p.x, p.y - 0.12, p.z + 24.0 + math.min(28.0, spd * 0.7)), false)
-        CAM.POINT_CAM_AT_ENTITY(cam, me, chaos.vec(0.0, 0.0, 0.0), true)
+        CAM.SET_CAM_COORD(cam, chaos.vec(p.x, p.y, p.z + 24.0 + math.min(28.0, spd * 0.7)), false)
+        CAM.SET_CAM_ROT(cam, chaos.vec(downPitch, 0.0, 0.0), 2, false)
     end,
     stop = teardown,
 }
