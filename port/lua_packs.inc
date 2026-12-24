@@ -1313,7 +1313,7 @@ void load() {
                     logLine(m);
                     lua_pop(L, 1);
                 } else {
-                    snprintf(m, sizeof m, "chaos: lua pack %s: %s added %d effect%s", packName, file, kCount - had, kCount - had == 1 ? "" : "s");
+                    snprintf(m, sizeof m, "chaos: lua pack %s: %s added %d effect%s", packName.c_str(), file.c_str(), kCount - had, kCount - had == 1 ? "" : "s");
                     logLine(m);
                 }
                 ++files;
