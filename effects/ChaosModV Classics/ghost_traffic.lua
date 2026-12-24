@@ -1,4 +1,4 @@
--- Makes nearby vehicles translucent and disables collisions between them and you / your vehicle; restores cleanly on stop.
+-- Turns nearby traffic invisible while keeping drivers/passengers visible floating in mid-air, and disables collisions.
 local touched, logged = {}, false
 
 local function setNoCollision(target, v, persistentNoCol)
@@ -8,10 +8,21 @@ local function setNoCollision(target, v, persistentNoCol)
     ENTITY.SET_ENTITY_NO_COLLISION_ENTITY(v, target, not persistentNoCol)
 end
 
+local function keepOccupantsVisible(v)
+    local maxPass = VEHICLE.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(v)
+    local driver = VEHICLE.GET_PED_IN_VEHICLE_SEAT(v, -1)
+    if driver and driver:exists() then ENTITY.SET_ENTITY_VISIBLE(driver, true) end
+    for seat = 0, math.min(maxPass or 6, 8) do
+        local p = VEHICLE.GET_PED_IN_VEHICLE_SEAT(v, seat)
+        if p and p:exists() then ENTITY.SET_ENTITY_VISIBLE(p, true) end
+    end
+end
+
 local function restoreEntry(entry)
     local v, player, veh = entry.v, entry.player, entry.veh
     if v and v:exists() then
-        ENTITY.RESET_ENTITY_ALPHA(v)
+        ENTITY.SET_ENTITY_VISIBLE(v, true)
+        keepOccupantsVisible(v)
         setNoCollision(player, v, false)
         setNoCollision(veh, v, false)
     end
@@ -21,20 +32,12 @@ chaos.effect{
     name = "Ghost Vehicles",
     category = "Vehicles",
     type = "short",
-    desc = "Traffic turns translucent and passes straight through you and your car.",
+    desc = "Traffic turns invisible (floating passengers) and passes straight through you.",
     start = function() touched, logged = {}, false end,
     tick = function()
         local me = chaos.player()
         local mine = chaos.vehicle()
         local list = chaos.vehiclesWide(80, 48)
-        if not logged and #list > 0 then
-            logged = true
-            local sample = list[1]
-            local a0 = ENTITY.GET_ENTITY_ALPHA(sample)
-            ENTITY.SET_ENTITY_ALPHA(sample, 110, false)
-            local a1 = ENTITY.GET_ENTITY_ALPHA(sample)
-            chaos.log(string.format("Ghost Vehicles: %d vehicles, alpha %d -> %d", #list, a0, a1))
-        end
         for _, v in ipairs(list) do
             if v ~= mine and v:exists() then
                 local k = tostring(v)
@@ -46,9 +49,18 @@ chaos.effect{
                     if e.veh and e.veh ~= mine then setNoCollision(e.veh, v, false) end
                     e.player, e.veh = me, mine
                 end
-                ENTITY.SET_ENTITY_ALPHA(v, 110, false)
+                ENTITY.SET_ENTITY_VISIBLE(v, false)
+                keepOccupantsVisible(v)
                 setNoCollision(me, v, true)
                 if mine and mine:exists() then setNoCollision(mine, v, true) end
+                if not logged then
+                    local drv = VEHICLE.GET_PED_IN_VEHICLE_SEAT(v, -1)
+                    if drv and drv:exists() then
+                        logged = true
+                        chaos.log(string.format("Ghost Vehicles: vehVis=%s drvVis=%s",
+                            tostring(ENTITY.IS_ENTITY_VISIBLE(v)), tostring(ENTITY.IS_ENTITY_VISIBLE(drv))))
+                    end
+                end
             end
         end
     end,
