@@ -172,7 +172,7 @@ int nsIndex(lua_State* s) {  // __index of a namespace table: the command, made 
 
 // ---- spawning: made on the worker fiber; the coroutine that asked waits for it ----
 struct SpawnReq { int kind = 0; uint64_t key = 0; Vector3 pos{}; float heading = 0.f; bool done = false; Entity out; std::string why, what;
-                  Entity target; uint32_t weapon = 0; };  // kind 3 (v0.14.4): a weapon for target, not a spawn
+                  Entity target; uint32_t weapon = 0; uint32_t preset = 0; };  // kind 3 (v0.14.4): a weapon for target, not a spawn
 void KEROSENE_CALL spawnJob(void* p) {
     SpawnReq* r = static_cast<SpawnReq*>(p);
     if (r->kind == 3) {  // chaos.giveWeapon: the game's inventory give (giveWeapon), in their hands with full ammo
@@ -192,6 +192,15 @@ void KEROSENE_CALL spawnJob(void* p) {
         if (r->kind == 0) {
             Vehicle v;
             ok = spawnVehicle(r->key, r->pos, r->heading, &v) && v.valid();
+            if (ok && exists(v) && r->preset && nativeExists(kApplyPreset)) {
+                ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
+                for (int i = 0; i < 3 && exists(v); ++i) WAIT(0);
+                if (exists(v)) {
+                    vh::invoke<void>(kApplyPreset, v, uint64_t(r->preset));
+                    WAIT(0);
+                    swapFixNow(v);
+                }
+            }
             r->out = v;
         } else if (r->kind == 1) {
             Ped q;
@@ -339,6 +348,7 @@ int spawnKind(lua_State* s, int kind) {
     }
     r->pos = lua_isnoneornil(s, 2) ? ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(self(), vec(0.f, 5.f, 0.f)) : toVec(s, 2);
     r->heading = float(luaL_optnumber(s, 3, ENTITY::GET_ENTITY_HEADING(self())));
+    if (kind == 0 && !lua_isnoneornil(s, 4)) r->preset = uint32_t(luaL_checkinteger(s, 4));
     if (!postJob(spawnJob, r)) {
         delete r;
         lua_pushnil(s);
