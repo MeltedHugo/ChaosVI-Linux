@@ -826,8 +826,21 @@ int cPedsWide(lua_State* s) {  // further than nearbyPeds: yours, plus the peopl
     const std::vector<Ped> v = pedsWide(float(luaL_optnumber(s, 1, 100)), size_t(std::max<lua_Integer>(1, luaL_optinteger(s, 2, 60))));
     return pushList(s, std::vector<Entity>(v.begin(), v.end()));
 }
+struct VehSeen { Vehicle v; double at; };
+std::vector<VehSeen> g_vehSeen;
 int cVehiclesWide(lua_State* s) {
-    const std::vector<Vehicle> v = vehiclesWide(float(luaL_optnumber(s, 1, 100)), size_t(std::max<lua_Integer>(1, luaL_optinteger(s, 2, 60))));
+    const float radius = float(luaL_optnumber(s, 1, 100));
+    const size_t cap = size_t(std::max<lua_Integer>(1, luaL_optinteger(s, 2, 60)));
+    std::vector<Vehicle> v = vehiclesWide(radius, cap);
+    const Vehicle mine = myVehicle();
+    const Vector3 me = coords(mover());
+    for (const VehSeen& vs : g_vehSeen) {
+        if (!exists(vs.v) || vs.v == mine || !ENTITY::IS_ENTITY_A_VEHICLE(vs.v)) continue;
+        if (dist(coords(vs.v), me) > radius) continue;
+        if (std::find(v.begin(), v.end(), vs.v) == v.end()) v.push_back(vs.v);
+    }
+    sortByDistance(v, me);
+    if (v.size() > cap) v.resize(cap);
     return pushList(s, std::vector<Entity>(v.begin(), v.end()));
 }
 struct PropSeen { Entity e; double at; };
@@ -835,49 +848,74 @@ std::vector<PropSeen> g_propSeen;
 double g_propWanted = -100;
 float g_propRadius = 60.f;
 int g_propStep = 0, g_propRays = 0, g_propHits = 0;
-constexpr int kPropRaysPerFrame = 24, kPropFan = 72, kPropGrid = 256;
+constexpr int kPropRaysPerFrame = 24, kPropFan = 72, kPropFwd = 32, kPropGrid = 256;
 void propTick() {
     if (g_now - g_propWanted > 2.0) {
         if (!g_propSeen.empty()) g_propSeen.clear();
+        if (!g_vehSeen.empty()) g_vehSeen.clear();
         return;
     }
     const Entity me = mover();
     if (!exists(me)) return;
+    const Vehicle mine = myVehicle();
     const Vector3 c = coords(me);
+    const Vector3 fw = ENTITY::GET_ENTITY_FORWARD_VECTOR(me);
+    const float baseYaw = std::atan2(fw.y, fw.x);
     const float r = g_propRadius;
     for (int k = 0; k < kPropRaysPerFrame; ++k) {
-        const int i = g_propStep++ % (2 * kPropFan + kPropGrid);
+        const int i = g_propStep++ % (2 * kPropFan + kPropFwd + kPropGrid);
         Vector3 from, to;
-        if (i < 2 * kPropFan) {  // a flat fan at knee and chest height
+        if (i < 2 * kPropFan) {  // a flat fan at bumper/knee and chest height
             const float ang = float(i % kPropFan) * (6.2831853f / kPropFan);
-            const float z = c.z + (i < kPropFan ? -0.6f : 0.3f);
+            const float z = c.z + (i < kPropFan ? -0.6f : 0.35f);
             from = vec(c.x, c.y, z);
             to = vec(c.x + std::cos(ang) * r, c.y + std::sin(ang) * r, z);
+        } else if (i < 2 * kPropFan + kPropFwd) {  // forward cone at bumper/hood heights
+            const int f = i - 2 * kPropFan;
+            const float frac = (float(f % 16) / 15.f) - 0.5f;
+            const float ang = baseYaw + frac * 1.4f;
+            const float z = c.z + (f < 16 ? -0.6f : 0.2f);
+            const float fr = std::min(r, 26.f);
+            from = vec(c.x, c.y, z);
+            to = vec(c.x + std::cos(ang) * fr, c.y + std::sin(ang) * fr, z);
         } else {  // straight down on a spiral of points out to the radius
-            const int j = i - 2 * kPropFan;
+            const int j = i - 2 * kPropFan - kPropFwd;
             const float d = r * std::sqrt((float(j) + 0.5f) / kPropGrid), ang = float(j) * 2.3999632f;
             const float x = c.x + std::cos(ang) * d, y = c.y + std::sin(ang) * d;
             from = vec(x, y, c.z + 15.f);
             to = vec(x, y, c.z - 10.f);
         }
-        const int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(from, to, 16, me, 7);
+        const int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(from, to, 2 | 16, me, 7);
         alignas(16) uint64_t hit[2] = {}, end[2] = {}, normal[2] = {}, ent[2] = {};
         const uint32_t st = vh::invoke<uint32_t>(0xAEF704E212175383ull, h, hit, end, normal, ent, FALSE);
         ++g_propRays;
         if (st != 2 || !(hit[0] & 0xFF)) continue;
         Entity e{};
         memcpy(&e, ent, sizeof e);
-        if (!exists(e) || !ENTITY::IS_ENTITY_AN_OBJECT(e)) continue;
-        ++g_propHits;
-        bool known = false;
-        for (PropSeen& s : g_propSeen)
-            if (s.e == e) { s.at = g_now; known = true; break; }
-        if (!known) g_propSeen.push_back({e, g_now});
+        if (!exists(e)) continue;
+        if (ENTITY::IS_ENTITY_AN_OBJECT(e)) {
+            ++g_propHits;
+            bool known = false;
+            for (PropSeen& s : g_propSeen)
+                if (s.e == e) { s.at = g_now; known = true; break; }
+            if (!known) g_propSeen.push_back({e, g_now});
+        } else if (e != mine && ENTITY::IS_ENTITY_A_VEHICLE(e)) {
+            bool known = false;
+            for (VehSeen& s : g_vehSeen)
+                if (s.v == e) { s.at = g_now; known = true; break; }
+            if (!known) g_vehSeen.push_back({Vehicle(e), g_now});
+        }
     }
     for (size_t k = 0; k < g_propSeen.size();) {
         if (g_now - g_propSeen[k].at > 6.0 || !exists(g_propSeen[k].e)) {
             g_propSeen[k] = g_propSeen.back();
             g_propSeen.pop_back();
+        } else ++k;
+    }
+    for (size_t k = 0; k < g_vehSeen.size();) {
+        if (g_now - g_vehSeen[k].at > 6.0 || !exists(g_vehSeen[k].v)) {
+            g_vehSeen[k] = g_vehSeen.back();
+            g_vehSeen.pop_back();
         } else ++k;
     }
 }
