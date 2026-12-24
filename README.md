@@ -4,7 +4,7 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 ## Highlights
 
-- **253 Lua Chaos Effects** across 9 categories (120 in `Chaos VI`, 133 in `ChaosModV Classics`), including 26 real-time Vulkan screen shader effects.
+- **252 Lua Chaos Effects** across 9 categories (120 in `Chaos VI`, 132 in `ChaosModV Classics`), including 26 real-time Vulkan screen shader effects.
 - **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
 - **Streaming & Voting Ready** — supports **Twitch**, **Owncast** (public guest WebSocket or Integration token), and **TikTok** voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
 - **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
@@ -47,7 +47,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 
 ---
 
-## Effects (253)
+## Effects (252)
 
 ### Meta (11)
 
@@ -103,7 +103,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Teleport All Peds To You | `instant` | Teleports nearby pedestrians right around you. |
 | Walk Off | `instant` | Everyone nearby exits their cars and walks off. |
 
-### Player (66)
+### Player (65)
 
 | Effect | Type | Description |
 | --- | --- | --- |
@@ -117,14 +117,14 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Disable Aiming | `long` | Hip-fire only — aiming is disabled. |
 | Disable Forward/Backwards Movement | `short` | No moving forward or backward (or accelerating/braking). |
 | Disable Left/Right Movement | `short` | Straight ahead or bust — sideways movement and steering are disabled. |
-| Disable Shooting | `long` | Guns, melee attacks, and grenades will not fire. |
+| Disable Shooting | `long` | Guns, melee attacks, explosives, and vehicle weapons will not fire. |
 | Drop Current Weapon | `instant` | You drop the weapon in your hands. |
 | Drunk | `long` | You've had a few too many. |
 | Explosive Ammo | `short` | Your bullets explode where you aim. |
 | Fire Bullets | `short` | Your bullets ignite whatever you shoot. |
 | First Person | `short` | The camera goes into first person until it runs out. |
 | Forced Aim | `short` | You can't stop aiming while holding a firearm. |
-| Forced Look Behind | `short` | You can't stop looking behind you. |
+| Forced Look Behind | `short` | Locks your view looking strictly behind you on foot and inside vehicles. |
 | Forced Walk | `long` | No running on foot — slow stroll only. |
 | Full Heal | `instant` | Health back to full. |
 | Ghostly | `long` | You and your vehicle turn half see-through like a ghost. |
@@ -132,7 +132,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Gravity Guns | `short` | Aim to grab vehicles or people, shoot to launch them away. |
 | HelixSnake Mode | `short` | Movement inputs physically launch you in camera direction. |
 | Huge Player | `long` | You grow to twice your size. |
-| Hyper Sprint | `short` | Usain Bolt mode on foot with full sprinting animation and steering. |
+| Hyper Sprint | `short` | Usain Bolt sprint speed on foot with full sprinting animation and steering. |
 | Ignite Player | `short` | You're on fire, and it keeps burning. |
 | Invert Current Velocity | `instant` | Flips your velocity in the exact opposite direction. |
 | Invisible | `long` | You can't be seen. |
@@ -141,12 +141,11 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Low FOV | `short` | Zooms the view in 2x cleanly without glitching camera controls. |
 | Most Wanted | `instant` | Five stars. |
 | Never Wanted | `long` | The police lose interest in you. |
-| No Collision | `long` | Walk or drive straight through people, vehicles and props without falling through the map. |
+| No Collision | `long` | Walk or drive straight through traffic, parked cars, people, and props. |
 | No Health Regen | `long` | Your health stops regenerating. |
 | No Pausing | `long` | Neither the pause menu nor the map can be opened. |
 | No Ragdolls | `short` | Neither you nor nearby NPCs can ragdoll. |
 | No Sprint or Jump | `long` | You can't run or jump. |
-| One Bullet Mags | `short` | Forces you to reload after every single bullet fired. |
 | Pacifist | `long` | Hurt anyone, or any animal, and you burn to death. Shoot all you like: just don't hit anything alive. |
 | Portal Guns | `short` | Your bullets teleport you to where they hit. |
 | Quake Pro | `short` | Wide 1.5x Quake Pro field of view. |
@@ -157,7 +156,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Recoil Chaos | `short` | Every shot kicks you hard backward. |
 | Sideways Yeet | `instant` | You're flung about 30 m to one side as a ragdoll (in a vehicle, it is). You land safely. |
 | Slide Run | `short` | Run around at normal speed without walking or running animations. |
-| Slow Bleeding | `long` | You bleed visibly with blood effects until dropping down to 1 HP. |
+| Slow Bleeding | `long` | You bleed visibly with blood pools and decals until dropping down to 1 HP. |
 | Small Head Mode | `long` | Your head shrinks to a tiny pea. |
 | Stop | `instant` | Halts all velocity dead in its tracks. |
 | Super Jump | `long` | Jumping launches you sky-high (you land safely). |
@@ -262,9 +261,9 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Lifted Traffic | `long` | Every vehicle around you is lifted: ride height 50 front and rear, NVSpeed Off-Road Tires and Race Prep 25 wheels. Their own parts come back after. |
 | Lock All Vehicles | `long` | Every vehicle around you is locked: no stealing. |
 | Locked In | `short` | You can't get out of your vehicle until it runs out: the doors lock and you're put back in if you leave. |
-| Make Car Dirty | `instant` | Coats your vehicle in heavy mud and dirt. |
+| Make Car Dirty | `instant` | Coats your vehicle in heavy mud and maximum dirt. |
 | Musical Chairs | `instant` | You swap to another free seat in your vehicle. |
-| Need a Taxi? | `instant` | Spawns burning sedans around you — watch out! |
+| Need a Taxi? | `instant` | Spawns burning taxis around you — watch out! |
 | Need for Speed | `short` | Stay above 25 mph while driving or your vehicle blows up (4 s grace period). |
 | Non-Solid Car | `short` | Your vehicle passes straight through traffic, peds, and props. |
 | Pinball | `short` | Traffic cars spin violently and rocket across the road like pinballs. |
@@ -292,7 +291,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Vehicle OHKO | `long` | Your vehicle explodes on the slightest bump or damage. |
 | Vehicle Rain | `short` | Vehicles of every kind fall from the sky around you, each in a random version (police, taxi, liveries...). |
 | Vehicles Explode on Impact | `short` | Any vehicle near you that crashes blows up, yours too. |
-| YELLOW CAR | `instant` | Spawns a Stanier sedan and puts you in the driver seat. |
+| YELLOW CAR | `instant` | Spawns a taxi and puts you in the driver seat. |
 
 ### Weather (6)
 
@@ -322,8 +321,8 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Explosion Ahead | `instant` | A small explosion 15 m in front of you. |
 | Flip Screen | `short` | Everything on your screen is upside down. |
 | FuuF | `short` | Symmetry mode: right half mirrored across the screen. |
-| Goodbye | `short` | Leaves the camera behind for 8 seconds while you walk or drive away. |
-| GTA 2 | `short` | Classic top-down overhead camera centered on you. |
+| Goodbye | `short` | Leaves the camera behind for 5 seconds while you walk or drive away. |
+| GTA 2 | `short` | Fixed top-down overhead camera centered on you that never rotates. |
 | Hyper LSD Mode | `short` | Reality melts into high-speed rainbow waves. |
 | Lights Out | `long` | City streetlights, headlights and police light bars go dark. |
 | Literal Tunnel Vision | `short` | You can only see through a small peephole in the center. |
@@ -342,7 +341,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Real VR Experience | `short` | Put on your cardboard headset. |
 | ScreercS | `short` | Symmetry mode: left half mirrored across the screen. |
 | Shockwave | `instant` | Everything around you is blown away. |
-| Too Much Information | `short` | Clogs the screen with massive live game telemetry. |
+| Too Much Information | `short` | Floods the HUD with massive live in-game telemetry. |
 | Very Low Res Gaming | `short` | Drops your effective resolution to giant 38p blocks. |
 | Virtual Boy | `short` | 1995 migraine simulator in glorious red and black. |
 | Zero Gravity | `short` | Vehicles drift off the ground and a jump floats you away. You land safely. |
