@@ -4,7 +4,7 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 ## Highlights
 
-- **273 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 153 in `Chaos`), including 35 real-time Vulkan screen shader effects.
+- **278 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 158 in `Chaos`), including 40 real-time Vulkan screen shader effects.
 - **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
 - **Streaming & Voting Ready** — supports **Twitch**, **Owncast** (public guest WebSocket or Integration token), and **TikTok** voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
 - **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
@@ -93,7 +93,7 @@ chaos.effect{
 
 ---
 
-## Effects (273)
+## Effects (278)
 
 ### Meta (11)
 
@@ -127,7 +127,7 @@ chaos.effect{
 | Everyone Jumps | `short` | Everyone on foot around you keeps jumping. |
 | Everyone Out | `instant` | Everyone in the vehicles around you gets out. |
 | Explosive Peds | `short` | Anyone near you who gets hurt, knocked over or killed blows up. |
-| Follow Player | `short` | Everyone nearby crowds behind you and follows you everywhere. |
+| Fanclub | `short` | Everyone nearby crowds behind you and follows you everywhere. |
 | Friendly Companion | `long` | Spawns a loyal dog companion that follows and defends you. |
 | Frozen Peds | `short` | Everyone around you is stuck where they stand, drivers and their cars too. |
 | Ghost Town | `long` | Clears ambient pedestrians and traffic so the streets feel completely deserted. |
@@ -360,7 +360,7 @@ chaos.effect{
 | Thunderstorm | `long` | A thunderstorm rolls in. |
 | Weather Roulette | `short` | The weather goes haywire and keeps changing every few seconds. |
 
-### World (48)
+### World (53)
 
 | Effect | Type | Description |
 | --- | --- | --- |
@@ -368,15 +368,19 @@ chaos.effect{
 | "It's easier to aim", they said | `short` | 4:3 stretched resolution for maximum competitive focus. |
 | Anti-Gravity Zone | `short` | People and vehicles around you float up and hang in the air. |
 | Anti-Portrait Mode | `short` | A black vertical box blocks the center, leaving only left and right sides visible. |
+| Arced Screen | `short` | Curves the screen downward into a warped arc. |
 | Auto-Rotate Screen | `short` | Continuously spins the entire screen 360 degrees. |
 | BLOOOOOM | `short` | Recorded in 2008 racing game bloom. |
+| Colorful World | `short` | Bathes the world in animated rainbow color waves. |
 | Creepypasta Mode | `short` | Hyper-realistic blood vignette straight from 2011. |
 | Deep Fried | `short` | Cranks contrast, saturation, and crunch to meme levels. |
+| Dimension Warp | `short` | Warps and folds horizontal screen coordinates into repeating strips. |
 | DVD Screensaver | `short` | Hope the bouncing box hits the corner. |
 | Earthquake | `short` | The ground shakes: camera jolts, cars bounce, people stumble. |
 | Explosion Ahead | `instant` | A small explosion 15 m in front of you. |
 | Flip Screen | `short` | Everything on your screen is upside down. |
 | Folded Screen | `short` | Folds the viewport into mirrored accordion panels. |
+| Fourth Dimension | `short` | Drives horizontal screen coordinates from the red channel. |
 | FuuF | `short` | Symmetry mode: right half mirrored across the screen. |
 | Goodbye | `short` | Leaves the camera behind for 5 seconds while you walk or drive away. |
 | GTA 2 | `short` | Fixed top-down overhead camera centered on you that never rotates. |
@@ -399,6 +403,7 @@ chaos.effect{
 | Portrait Mode | `short` | Ready for vertical short-form uploads. |
 | Random Waypoint | `short` | Places a random waypoint blip on your radar and map. |
 | Real VR Experience | `short` | Put on your cardboard headset. |
+| RGB Land | `short` | Tints the world with animated RGB sine waves. |
 | ScreercS | `short` | Symmetry mode: left half mirrored across the screen. |
 | Screen Freakout | `short` | RGB color splitting, scanline tears, and chaotic screen jitter. |
 | Shattered Screen | `short` | Cracks the screen into shifted glass shards. |
