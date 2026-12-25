@@ -22,7 +22,7 @@ chaos.effect{
     tick = function()
         PED.SET_AI_MELEE_WEAPON_DAMAGE_MODIFIER(100.0)
         local me = chaos.player()
-        if not me:exists() or PED.IS_PED_DEAD_OR_DYING(me, true) then
+        if chaos.inCutscene() or not me:exists() or PED.IS_PED_DEAD_OR_DYING(me, true) then
             prevHp = 0
             return
         end

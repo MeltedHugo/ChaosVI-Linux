@@ -12,9 +12,9 @@ chaos.effect{
     start = function() drivingVeh, nextReapply = nil, 0 end,
     tick = function()
         local me, v = chaos.player(), chaos.vehicle()
-        if not me:exists() or not v or not v:exists() then
+        if chaos.inCutscene() or not me:exists() or not v or not v:exists() then
             if drivingVeh then
-                if me:exists() then TASK.CLEAR_PED_TASKS(me, false, false) end
+                if me:exists() and not chaos.inCutscene() then TASK.CLEAR_PED_TASKS(me, false, false) end
                 drivingVeh = nil
             end
             return

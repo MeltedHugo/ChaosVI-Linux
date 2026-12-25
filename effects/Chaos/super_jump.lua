@@ -18,7 +18,7 @@ chaos.effect{
     start = function() flying, vx, vy, vz, safeOn, prevJump = false, 0, 0, 0, false, false end,
     tick = function(dt)
         local me = chaos.player()
-        if not me:exists() or chaos.vehicle() or PED.IS_PED_DEAD_OR_DYING(me, true) or ENTITY.IS_ENTITY_IN_WATER(me) then
+        if chaos.inCutscene() or not me:exists() or chaos.vehicle() or PED.IS_PED_DEAD_OR_DYING(me, true) or ENTITY.IS_ENTITY_IN_WATER(me) then
             endFlight(me)
             prevJump = false
             return

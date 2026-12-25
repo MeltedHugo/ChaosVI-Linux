@@ -356,14 +356,15 @@ int seatIn(const Ped& p, const Vehicle& v);
 extern std::vector<Entity> g_swapMade;
 
 // ---- Safe landing: you take no damage until you've landed (ejector seat, yeets, gravity jumps)
-bool g_godOn = false;    // the God Mode effect is running: leave invincibility alone
-double g_safeFrom = -1;  // when the safe spell started (re-armed on landing); -1: off
+bool g_godOn = false;       // the God Mode effect is running: leave invincibility alone
+bool g_cutsceneGod = false; // cutscene protection is holding god mode on the player
+double g_safeFrom = -1;     // when the safe spell started (re-armed on landing); -1: off
 void safeStart() {
-    if (!g_godOn) ENTITY::SET_ENTITY_INVINCIBLE(self(), TRUE);
+    if (!g_godOn && !g_cutsceneGod) ENTITY::SET_ENTITY_INVINCIBLE(self(), TRUE);
     g_safeFrom = g_now;
 }
 void safeEnd() {
-    if (!g_godOn) ENTITY::SET_ENTITY_INVINCIBLE(self(), FALSE);
+    if (!g_godOn && !g_cutsceneGod) ENTITY::SET_ENTITY_INVINCIBLE(self(), FALSE);
     g_safeFrom = -1;
 }
 
@@ -629,13 +630,14 @@ void gravStart(float share) {
     g_prevAt = -1;
 }
 void gravTick(double dt) {
+    const bool cut = inCutscene();
     if (g_now >= g_lightScan) {
         g_lightScan = g_now + 0.5;
         std::vector<Vehicle> want;
         const Vehicle mine = myVehicle();
-        if (exists(mine)) want.push_back(mine);
+        if (!cut && exists(mine)) want.push_back(mine);
         for (const Vehicle& v : nearbyVehicles(120.f, 48))
-            if (v != mine) want.push_back(v);
+            if (v != mine && !ENTITY::IS_ENTITY_A_MISSION_ENTITY(v)) want.push_back(v);
         for (const Vehicle& v : g_light)
             if (exists(v) && std::find(want.begin(), want.end(), v) == want.end()) ENTITY::SET_ENTITY_HAS_GRAVITY(v, TRUE);
         for (const Vehicle& v : want)
@@ -650,6 +652,10 @@ void gravTick(double dt) {
         for (const Vehicle& v : g_light)
             if (exists(v)) push(v, 0.f, 0.f, -down);
 
+    if (cut) {
+        g_prevAt = -1;
+        return;
+    }
     // On foot: your speed from where you were last frame (the SDK has no GET_ENTITY_VELOCITY).
     const Ped me = self();
     const Vector3 at = coords(me);
@@ -1113,7 +1119,7 @@ void KEROSENE_CALL rainJob(void* user) {
         if (len > 0.001f) look = vec(dx / len, dy / len, 0.f);
     }
     const float a = (look.x || look.y ? std::atan2(look.y, look.x) + frand(-0.87f, 0.87f) : frand(0.f, 6.2831853f));
-    const float d = 8.f + 27.f * std::sqrt(frand(0.f, 1.f));
+    const float d = (inCutscene() ? 12.f + 24.f : 8.f + 27.f) * std::sqrt(frand(0.f, 1.f));
     float ax = 0.f, ay = 0.f;
     if (inVehicle()) {
         const Vector3 fw = ENTITY::GET_ENTITY_FORWARD_VECTOR(myVehicle());
@@ -1164,6 +1170,18 @@ void KEROSENE_CALL rainJob(void* user) {
         ENTITY::SET_ENTITY_VISIBLE(e, TRUE);  // again, after its version went on
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, at, FALSE, FALSE, FALSE, -1.0f);  // in case the game moved it
         if (nativeExists(kLoadCollisionFlag)) vh::invoke<void>(kLoadCollisionFlag, e, TRUE);
+        if (inCutscene()) {
+            const Ped me = self();
+            const Vehicle mine = myVehicle();
+            if (exists(me)) {
+                ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(e, me, FALSE);
+                ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(me, e, FALSE);
+            }
+            if (exists(mine)) {
+                ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(e, mine, FALSE);
+                ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(mine, e, FALSE);
+            }
+        }
         wakeDrop(e);
         if (!r->peds) {
             const float dvx = frand(-3.5f, 3.5f), dvy = frand(-3.5f, 3.5f);
@@ -3400,9 +3418,13 @@ void KEROSENE_CALL tpJob(void*) {
     ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
     ENTITY::SET_ENTITY_VELOCITY(e, vec(0.f, 0.f, 0.f));
 }
+int g_luaScriptCam = 0;  // handle of active Lua script camera so inCutscene() won't confuse it with a cutscene
 bool inCutscene() {
     if (CAM::IS_INTERPOLATING_TO_SCRIPT_CAMS() || CAM::IS_INTERPOLATING_FROM_SCRIPT_CAMS()) return true;
     if (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) return true;
+    if (g_luaScriptCam != 0) {
+        return !CAM::IS_CAM_RENDERING(g_luaScriptCam) && !CAM::IS_GAMEPLAY_CAM_RENDERING() && !CAM::IS_CINEMATIC_CAM_RENDERING();
+    }
     if (!CAM::IS_GAMEPLAY_CAM_RENDERING() && !CAM::IS_CINEMATIC_CAM_RENDERING()) return true;
     return false;
 }
@@ -5103,7 +5125,10 @@ bool isCutsceneDisruptive(const Effect& e) {
     static const char* const kBlocked[] = {
         "Boomazoom", "Random Vehicle", "Remove Current Vehicle", "Detonate Current Vehicle",
         "Ejector Seat", "Teleport Into Nearby Vehicle", "Musical Chairs", "Locked In",
-        "Yeet", "Sideways Yeet", "Ragdoll"
+        "Yeet", "Sideways Yeet", "Ragdoll", "Take a Piss", "Animal Planet",
+        "1HP", "Take Damage", "1% Chance of Death", "Ignite Player",
+        "Stop", "Invert Current Velocity", "Wrong Way", "Freeze Car",
+        "Public Transport", "YELLOW CAR", "Euro Truck Simulator", "Attach to Nearest Car"
     };
     for (const char* n : kBlocked)
         if (strcmp(e.name, n) == 0) return true;
@@ -6168,6 +6193,106 @@ void setupOnce() {
         logLine(m);
     }
 }
+bool g_cutsceneActive = false;
+Vehicle g_cutsceneVeh{};
+std::vector<Entity> g_cutscenePhased;
+double g_cutscenePhaseScan = 0;
+
+void phaseBetween(const Entity& a, const Entity& b, bool noCol) {
+    if (!exists(a) || !exists(b) || a == b) return;
+    // RAGE third arg is thisFrameOnly: false = persistent no-collision, true = restore normal collision
+    ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(a, b, noCol ? FALSE : TRUE);
+    ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(b, a, noCol ? FALSE : TRUE);
+}
+
+void addPhasedEntity(const Entity& e, const Ped& me, const Vehicle& mine) {
+    if (!exists(e) || e == me || e == mine || ENTITY::IS_ENTITY_A_MISSION_ENTITY(e)) return;
+    if (std::find(g_cutscenePhased.begin(), g_cutscenePhased.end(), e) == g_cutscenePhased.end())
+        g_cutscenePhased.push_back(e);
+    phaseBetween(e, me, true);
+    if (exists(mine)) phaseBetween(e, mine, true);
+}
+
+void resetCutsceneProtect() {
+    if (!g_cutsceneActive) return;
+    g_cutsceneActive = false;
+    g_cutsceneGod = false;
+    const Ped me = self();
+    if (exists(me)) {
+        if (!g_godOn && g_safeFrom < 0) ENTITY::SET_ENTITY_INVINCIBLE(me, FALSE);
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(me, TRUE);
+        PED::SET_PED_CAN_RAGDOLL(me, TRUE);
+        PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(me, TRUE);
+    }
+    if (exists(g_cutsceneVeh)) {
+        ENTITY::SET_ENTITY_INVINCIBLE(g_cutsceneVeh, FALSE);
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(g_cutsceneVeh, TRUE);
+    }
+    for (const Entity& e : g_cutscenePhased) {
+        if (exists(me)) phaseBetween(e, me, false);
+        if (exists(g_cutsceneVeh)) phaseBetween(e, g_cutsceneVeh, false);
+    }
+    g_cutscenePhased.clear();
+    g_cutsceneVeh = Vehicle{};
+}
+
+void cutsceneProtectTick(bool pausedOrFading) {
+    const Ped me = self();
+    const bool cut = !pausedOrFading && exists(me) && inCutscene();
+    if (!cut) {
+        resetCutsceneProtect();
+        return;
+    }
+    if (!g_cutsceneActive) {
+        g_cutsceneActive = true;
+        g_cutsceneGod = true;
+        g_cutscenePhaseScan = 0;
+        g_fly.on = false;
+        if (g_ko.on) {
+            TASK::CLEAR_PED_TASKS(me, FALSE, FALSE);
+            g_ko.on = false;
+        }
+        g_thrown.erase(std::remove_if(g_thrown.begin(), g_thrown.end(), [](const Thrown& t) { return t.me; }), g_thrown.end());
+        g_selfAirborne = false;
+        peeStop();
+        logLine("chaos: cutscene protection active (god mode + ragdoll/physics isolation)");
+    }
+    ENTITY::SET_ENTITY_INVINCIBLE(me, TRUE);
+    ENTITY::SET_ENTITY_CAN_BE_DAMAGED(me, FALSE);
+    ENTITY::SET_ENTITY_HAS_GRAVITY(me, TRUE);
+    PED::SET_PED_CAN_RAGDOLL(me, FALSE);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(me, FALSE);
+    if (FIRE::IS_ENTITY_ON_FIRE(me)) FIRE::STOP_ENTITY_FIRE(me, FALSE, FALSE);
+
+    const Vehicle mine = myVehicle();
+    if (g_cutsceneVeh != mine) {
+        if (exists(g_cutsceneVeh)) {
+            ENTITY::SET_ENTITY_INVINCIBLE(g_cutsceneVeh, FALSE);
+            ENTITY::SET_ENTITY_CAN_BE_DAMAGED(g_cutsceneVeh, TRUE);
+            for (const Entity& e : g_cutscenePhased) phaseBetween(e, g_cutsceneVeh, false);
+        }
+        g_cutsceneVeh = mine;
+    }
+    if (exists(mine)) {
+        ENTITY::SET_ENTITY_INVINCIBLE(mine, TRUE);
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(mine, FALSE);
+        ENTITY::SET_ENTITY_HAS_GRAVITY(mine, TRUE);
+        if (FIRE::IS_ENTITY_ON_FIRE(mine)) FIRE::STOP_ENTITY_FIRE(mine, FALSE, FALSE);
+    }
+
+    // Always phase falling rain entities immediately and rescan surrounding non-mission chaos entities periodically.
+    for (const Falling& f : g_falling) addPhasedEntity(f.e, me, mine);
+    if (g_now >= g_cutscenePhaseScan) {
+        g_cutscenePhaseScan = g_now + 0.2;
+        g_cutscenePhased.erase(std::remove_if(g_cutscenePhased.begin(), g_cutscenePhased.end(),
+                                              [](const Entity& e) { return !exists(e); }),
+                               g_cutscenePhased.end());
+        for (const Entity& e : g_leftovers) addPhasedEntity(e, me, mine);
+        for (const Vehicle& v : nearbyVehicles(75.f, 48)) addPhasedEntity(v, me, mine);
+        for (const Ped& p : nearbyPeds(45.f, 32)) addPhasedEntity(p, me, mine);
+    }
+}
+
 void KEROSENE_CALL onTick(void*, double dt) {
     struct Frame {  // v0.14.7: all of this frame's work, for the timings
         double dt, t0 = perf::ms();
@@ -6238,6 +6363,8 @@ void KEROSENE_CALL onTick(void*, double dt) {
         g_safetyClearSince = -1.0;
     }
     const bool holdTimers = g_paused || inTransition || gameMenuPaused;
+    if (inTransition) resetCutsceneProtect();
+    else cutsceneProtectTick(holdTimers);
     if (holdTimers) {  // Pause Chaos / game pause menu or map / safety hold: every timer holds still
         for (Active& a : g_active) a.end += dt;
         if (g_on) {

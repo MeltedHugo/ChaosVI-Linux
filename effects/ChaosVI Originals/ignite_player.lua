@@ -18,6 +18,11 @@ chaos.effect{
         FIRE.START_ENTITY_FIRE(chaos.player(), 0.0, 0, 0)
     end,
     tick = function()
+        if chaos.inCutscene() then
+            local me = chaos.player()
+            if me:exists() and FIRE.IS_ENTITY_ON_FIRE(me) then FIRE.STOP_ENTITY_FIRE(me, false, false) end
+            return
+        end
         if chaos.now() < nextCheck then return end
         nextCheck = chaos.now() + 0.4
         if not alive() then return end

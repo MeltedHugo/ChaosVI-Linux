@@ -8,7 +8,7 @@ chaos.effect{
     usable = function() return chaos.vehicle() == nil end,
     tick = function(dt)
         local me = chaos.player()
-        if not me:exists() or chaos.vehicle() or PED.IS_PED_DEAD_OR_DYING(me, true) or ENTITY.IS_ENTITY_IN_AIR(me) or ENTITY.IS_ENTITY_IN_WATER(me) then
+        if chaos.inCutscene() or not me:exists() or chaos.vehicle() or PED.IS_PED_DEAD_OR_DYING(me, true) or ENTITY.IS_ENTITY_IN_AIR(me) or ENTITY.IS_ENTITY_IN_WATER(me) then
             return
         end
         local fwd = -PAD.GET_CONTROL_NORMAL(0, "INPUT_MOVE_UD")

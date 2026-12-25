@@ -711,14 +711,19 @@ int cKnockOut(lua_State* s) {
     return pushBool(s, true);
 }
 int cGodMode(lua_State* s) {
-    if (lua_isnone(s, 1)) return pushBool(s, g_godOn);
+    if (lua_isnone(s, 1)) return pushBool(s, g_godOn || g_cutsceneGod);
     if (lua_toboolean(s, 1)) {
         g_godOn = true;
         ENTITY::SET_ENTITY_INVINCIBLE(self(), TRUE);
     } else {
         g_godOn = false;
-        if (g_safeFrom < 0) ENTITY::SET_ENTITY_INVINCIBLE(self(), FALSE);  // mid-air: the safe landing gives it back
+        if (g_safeFrom < 0 && !g_cutsceneGod) ENTITY::SET_ENTITY_INVINCIBLE(self(), FALSE);  // mid-air or cutscene keeps protection
     }
+    return 0;
+}
+int cInCutscene(lua_State* s) { return pushBool(s, inCutscene()); }
+int cScriptCam(lua_State* s) {
+    g_luaScriptCam = int(luaL_optinteger(s, 1, 0));
     return 0;
 }
 
@@ -1325,7 +1330,8 @@ void open() {
                                    {"launchersForEveryone", cLaunchersForEveryone}, {"canGiveLaunchers", cCanGiveLaunchers},
                                    {"firstPerson", cFirstPerson}, {"canFirstPerson", cCanFirstPerson}, {"kickflip", cKickflip},
                                    {"canKickflip", cCanKickflip}, {"throw", cThrow}, {"knockOut", cKnockOut}, {"knockedOut", cKnockedOut},
-                                   {"godMode", cGodMode}, {"setChaosSpeed", cSetChaosSpeed}, {"setEffectLength", cSetEffectLength},
+                                   {"godMode", cGodMode}, {"inCutscene", cInCutscene}, {"scriptCam", cScriptCam},
+                                   {"setChaosSpeed", cSetChaosSpeed}, {"setEffectLength", cSetEffectLength},
                                    {"setComboEffects", cSetComboEffects}, {"noChaos", cNoChaos}, {"hideUi", cHideUi},
                                    {"noPausing", cNoPausing}, {"cycleCamera", cCycleCamera},
                                    {"reinvoke", cReinvoke}, {"hasHistory", cHasHistory}, {"deepFry", cDeepFry},
@@ -1354,6 +1360,7 @@ void open() {
 bool idle() { return g_cos.empty() && g_orphans.empty(); }
 void unload() {
     chaos_vk_clear_all_fx();
+    g_luaScriptCam = 0;
     g_noPause = false;
     if (L) lua_close(L);
     L = nullptr;

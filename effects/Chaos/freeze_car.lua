@@ -23,6 +23,7 @@ chaos.effect{
         end
     end,
     tick = function()
+        if chaos.inCutscene() then unfreeze(); return end
         local v = chaos.vehicle()
         if frozenVeh and frozenVeh ~= v then unfreeze() end
         if v and v:exists() then

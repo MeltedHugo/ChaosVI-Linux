@@ -14,7 +14,8 @@ chaos.effect{
     start = function() nextCam, nextShake = 0, 0 end,
     tick = function()
         local now = chaos.now()
-        if now >= nextCam then
+        local inCut = chaos.inCutscene()
+        if not inCut and now >= nextCam then
             nextCam = now + 0.25 + math.random(0, 15) / 100
             CAM.SHAKE_GAMEPLAY_CAM(chaos.joaat("JOLT_SHAKE"), 0.55)
         end
@@ -23,7 +24,7 @@ chaos.effect{
         local c = chaos.coords()
         local me = chaos.player()
         for _, p in ipairs(chaos.nearbyPeds(radius, 30)) do
-            if p ~= me and p:exists() and not PED.IS_PED_IN_ANY_VEHICLE(p, false, false, false) then
+            if p ~= me and p:exists() and not ENTITY.IS_ENTITY_A_MISSION_ENTITY(p) and not PED.IS_PED_IN_ANY_VEHICLE(p, false, false, false) then
                 local k = strength * (1 - 0.5 * dist(chaos.coords(p), c) / radius)
                 if math.random(0, 99) < math.floor(k * 3) then
                     PED.SET_PED_CAN_RAGDOLL(p, true)
@@ -31,13 +32,13 @@ chaos.effect{
                 end
             end
         end
+        local mine = chaos.vehicle()
         for _, v in ipairs(chaos.nearbyVehicles(radius, 24)) do
-            if v:exists() and math.random(0, 1) == 0 then
+            if v ~= mine and v:exists() and not ENTITY.IS_ENTITY_A_MISSION_ENTITY(v) and math.random(0, 1) == 0 then
                 chaos.push(v, rand(-2.5, 2.5), rand(-2.5, 2.5), rand(2.0, 4.5))
             end
         end
-        local mine = chaos.vehicle()
-        if mine and mine:exists() then
+        if not inCut and mine and mine:exists() then
             chaos.push(mine, rand(-1.5, 1.5), rand(-1.5, 1.5), rand(1.0, 2.5))
         end
     end,

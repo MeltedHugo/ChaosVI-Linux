@@ -38,10 +38,12 @@ chaos.effect{
                 chaos.push(v, wx * 2.0, wy * 2.0, 0.15)
             end
         end
-        local m = chaos.mover()
-        if m:exists() and INTERIOR.GET_INTERIOR_FROM_ENTITY(m) == 0 then
-            local k = mine and 1.9 or 1.4
-            chaos.push(m, wx * k, wy * k, mine and 0.12 or 0.25)
+        if not chaos.inCutscene() then
+            local m = chaos.mover()
+            if m:exists() and INTERIOR.GET_INTERIOR_FROM_ENTITY(m) == 0 then
+                local k = mine and 1.9 or 1.4
+                chaos.push(m, wx * k, wy * k, mine and 0.12 or 0.25)
+            end
         end
     end,
     stop = function()

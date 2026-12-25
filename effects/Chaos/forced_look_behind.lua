@@ -10,11 +10,11 @@ local lookControls = {
 
 local function teardownCam()
     if cam ~= 0 then
-        CAM.RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0)
         CAM.SET_CAM_ACTIVE(cam, false)
         CAM.DESTROY_CAM(cam, false)
         cam = 0
     end
+    chaos.scriptCam(0)
     if camVeh ~= nil then _G._chaosCustomCam = nil end
     camVeh = nil
 end
@@ -27,6 +27,9 @@ chaos.effect{
     desc = "You can't stop looking behind you.",
     start = function() teardownCam() end,
     tick = function()
+        if chaos.inCutscene() then
+            teardownCam()
+            return
         for _, c in ipairs(lookControls) do
             PAD.DISABLE_CONTROL_ACTION(0, c, true)
             PAD.DISABLE_CONTROL_ACTION(2, c, true)
@@ -49,6 +52,7 @@ chaos.effect{
                     CAM.POINT_CAM_AT_ENTITY(cam, v, chaos.vec(0.0, -14.0, 0.9), true)
                     CAM.SET_CAM_ACTIVE(cam, true)
                     CAM.RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0)
+                    chaos.scriptCam(cam)
                 end
             elseif cam ~= 0 and camVeh ~= v then
                 camVeh = v

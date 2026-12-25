@@ -41,7 +41,12 @@ chaos.effect{
     start = function() dancers, nextScan, selfDancing, selfCancelled, selfStartedAt = {}, 0, false, false, chaos.now() end,
     tick = function()
         local me = chaos.player()
-        if selfDancing and me:exists() then
+        if chaos.inCutscene() then
+            if selfDancing and me:exists() then
+                TASK.CLEAR_PED_TASKS(me, false, false)
+                selfDancing = false
+            end
+        elseif selfDancing and me:exists() then
             if chaos.now() - selfStartedAt > 0.4 and wantsCancel() then
                 TASK.CLEAR_PED_TASKS(me, false, false)
                 selfDancing = false

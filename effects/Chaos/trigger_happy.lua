@@ -121,7 +121,7 @@ chaos.effect{
     end,
     tick = function()
         local me = chaos.player()
-        if not me:exists() then return end
+        if chaos.inCutscene() or not me:exists() then return end
 
         local now = chaos.now()
         local armed = WEAPON.IS_PED_ARMED(me, 4)

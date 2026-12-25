@@ -1,5 +1,5 @@
 -- Low classic trailing chase camera behind your vehicle (toggles off safely when exiting).
-local cam = 0
+local cam, camActive = 0, false
 
 local function canOverrideCam(me)
     if not me or not me:exists() or PED.IS_PED_DEAD_OR_DYING(me, true) then return false end
@@ -7,13 +7,22 @@ local function canOverrideCam(me)
     return true
 end
 
+local function setCamRender(on)
+    if cam == 0 or camActive == on then return end
+    CAM.SET_CAM_ACTIVE(cam, on)
+    CAM.RENDER_SCRIPT_CAMS(on, false, 0, true, false, 0)
+    chaos.scriptCam(on and cam or 0)
+    camActive = on
+end
+
 local function teardown()
     if cam ~= 0 then
-        CAM.RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0)
-        CAM.SET_CAM_ACTIVE(cam, false)
+        setCamRender(false)
         CAM.DESTROY_CAM(cam, false)
         cam = 0
     end
+    chaos.scriptCam(0)
+    camActive = false
     _G._chaosCustomCam = nil
 end
 
@@ -26,6 +35,7 @@ chaos.effect{
     usable = function()
         return chaos.vehicle() ~= nil
             and not _G._chaosCustomCam
+            and not chaos.inCutscene()
             and (CAM.IS_GAMEPLAY_CAM_RENDERING() or CAM.IS_CINEMATIC_CAM_RENDERING())
             and not STREAMING.IS_PLAYER_SWITCH_IN_PROGRESS()
             and not CAM.IS_SCREEN_FADED_OUT()
@@ -33,20 +43,21 @@ chaos.effect{
     start = function()
         teardown()
         local me, v = chaos.player(), chaos.vehicle()
-        if not v or not v:exists() or not canOverrideCam(me) then return end
+        if chaos.inCutscene() or not v or not v:exists() or not canOverrideCam(me) then return end
         cam = CAM.CREATE_CAMERA(chaos.joaat("DEFAULT_SCRIPTED_CAMERA"), true)
         if cam == 0 then return end
         _G._chaosCustomCam = true
         CAM.ATTACH_CAM_TO_ENTITY(cam, v, chaos.vec(0.0, -5.6, 1.5), true)
         CAM.POINT_CAM_AT_ENTITY(cam, v, chaos.vec(0.0, 2.5, 0.5), true)
         CAM.SET_CAM_FOV(cam, 62.0)
-        CAM.SET_CAM_ACTIVE(cam, true)
-        CAM.RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0)
+        setCamRender(true)
     end,
     tick = function()
         if cam == 0 then return end
         local me, v = chaos.player(), chaos.vehicle()
         if not v or not v:exists() or not canOverrideCam(me) then teardown(); return end
+        if chaos.inCutscene() then setCamRender(false); return end
+        setCamRender(true)
     end,
     stop = teardown,
 }

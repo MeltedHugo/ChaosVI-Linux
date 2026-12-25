@@ -37,7 +37,7 @@ chaos.effect{
             chaos.drawRect(0.978, 0.040, 0.022, 0.920, 0xB80A0A00 + a)
         end
         local me = chaos.player()
-        if not me:exists() or PED.IS_PED_DEAD_OR_DYING(me, true) then return end
+        if chaos.inCutscene() or not me:exists() or PED.IS_PED_DEAD_OR_DYING(me, true) then return end
 
         local c = chaos.coords(me)
         local moved = not lastPos

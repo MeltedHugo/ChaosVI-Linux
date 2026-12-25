@@ -10,7 +10,7 @@ chaos.effect{
     start = function() cooldown = 0 end,
     tick = function()
         local me = chaos.player()
-        if not me:exists() or chaos.vehicle() or chaos.knockedOut() or PED.IS_PED_DEAD_OR_DYING(me, true) then return end
+        if chaos.inCutscene() or not me:exists() or chaos.vehicle() or chaos.knockedOut() or PED.IS_PED_DEAD_OR_DYING(me, true) then return end
         local now = chaos.now()
         if now < cooldown then return end
         local fwd = -PAD.GET_CONTROL_NORMAL(0, "INPUT_MOVE_UD")

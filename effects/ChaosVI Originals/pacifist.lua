@@ -15,9 +15,14 @@ chaos.effect{
     type = "long",
     desc = "Hurt anyone, or any animal, and you burn to death. Shoot all you like: just don't hit anything alive.",
     start = function() seen, nextCheck, fired, burnAt, done = {}, 0, false, 0, false end,
-    tick = function()
+    tick = function(dt)
         local me = chaos.player()
         if done or not me:exists() then return end
+        if chaos.inCutscene() then
+            if FIRE.IS_ENTITY_ON_FIRE(me) then FIRE.STOP_ENTITY_FIRE(me, false, false) end
+            if fired then burnAt = burnAt + (dt or 0) end
+            return
+        end
         if fired then
             if PED.IS_PED_DEAD_OR_DYING(me, true) then
                 done = true

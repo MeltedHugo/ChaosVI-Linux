@@ -19,16 +19,18 @@ local function setRendering(on)
     if cam == 0 or camRendering == on then return end
     CAM.SET_CAM_ACTIVE(cam, on)
     CAM.RENDER_SCRIPT_CAMS(on, false, 0, true, false, 0)
+    chaos.scriptCam(on and cam or 0)
     camRendering = on
 end
 
 local function teardown()
     if cam ~= 0 then
-        CAM.RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0)
-        CAM.SET_CAM_ACTIVE(cam, false)
+        setRendering(false)
         CAM.DESTROY_CAM(cam, false)
-        cam, camRendering = 0, false
+        cam = 0
     end
+    chaos.scriptCam(0)
+    camRendering = false
     _G._chaosCustomCam = nil
 end
 
@@ -48,8 +50,9 @@ chaos.effect{
     metaCategory = "Harmless",
     type = "short",
     desc = "Wide 1.5x Quake Pro field of view.",
-    usable = function()
+        usable = function()
         return not _G._chaosCustomCam
+            and not chaos.inCutscene()
             and (CAM.IS_GAMEPLAY_CAM_RENDERING() or CAM.IS_CINEMATIC_CAM_RENDERING())
             and not STREAMING.IS_PLAYER_SWITCH_IN_PROGRESS()
             and not CAM.IS_SCREEN_FADED_OUT()
@@ -58,7 +61,7 @@ chaos.effect{
         teardown()
         wheelUntil = 0
         local me = chaos.player()
-        if not canOverrideCam(me) then return end
+        if chaos.inCutscene() or not canOverrideCam(me) then return end
         cam = CAM.CREATE_CAMERA(chaos.joaat("DEFAULT_SCRIPTED_CAMERA"), true)
         if cam == 0 then return end
         _G._chaosCustomCam = true
@@ -71,6 +74,7 @@ chaos.effect{
         if cam == 0 then return end
         local me = chaos.player()
         if not canOverrideCam(me) then teardown(); return end
+        if chaos.inCutscene() then setRendering(false); return end
         local now = chaos.now()
         if switchingWeapon() then wheelUntil = now + 0.55 end
         if now < wheelUntil then
