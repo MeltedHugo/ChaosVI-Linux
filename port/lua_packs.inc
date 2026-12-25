@@ -1181,6 +1181,8 @@ int cEffect(lua_State* s) {
     d.category = optStr(s, 1, "category", nullptr);
     d.desc = optStr(s, 1, "desc", nullptr);
     d.conflict = optStr(s, 1, "conflict", nullptr);
+    d.metaCat = optStr(s, 1, "metaCategory", nullptr);
+    if (!d.metaCat) d.metaCat = optStr(s, 1, "risk", nullptr);
     const char* type = optStr(s, 1, "type", "instant");
     const std::string t = type ? type : "";
     d.length = t == "instant" ? CHAOS_INSTANT : t == "short" ? CHAOS_SHORT : t == "long" ? CHAOS_LONG : t == "meta" ? CHAOS_META : -1;
