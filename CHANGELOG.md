@@ -8,6 +8,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-25
+
+### Added
+- **Cutscene Protection System:** Enables god mode and anti-ragdoll on the player (and the player's cutscene vehicle), disables collisions between non-mission/chaos-spawned entities (falling cars, peds, animals, traffic) and the player/cutscene vehicle, pauses script-camera/self-control overrides via `chaos.inCutscene()` + `chaos.scriptCam()`, and keeps purely visual effects (e.g. *Who Am I?*, *Big Head Mode*, shaders) and background world chaos running without interrupting cutscenes.
+- **Zootopia (`Peds`, `Harmless`, `long`):** Dresses every nearby human ped (including mission NPCs, cutscene actors, and the player) in a fursuit without changing police behavior, then restores their original outfits when the effect ends.
+- **There Aren't Cougars in Missions (`Peds`, `Probably Deadly`, `instant`):** Spawns a hostile Florida panther (`crm_panther_florida_m_00` / `crm_panther_florida_f_00`) right behind the player that attacks immediately (cutscene-guarded, active in missions).
+- **Screen Shader & Camera Effects (`Chaos`, 12 effects):**
+  - **Vulkan Compute Shaders (`Screen Effects`, `short`):** *Auto-Rotate Screen*, *Folded Screen*, *Hue Shift*, *Local Co-op*, *Screen Freakout*, *Shattered Screen*, *Swapped Colors*, *Tiled Screen*, and *Warped Cam*.
+  - **Camera Effects (`short`, cutscene-guarded):** *Zoom Zoom Cam* (`Player`, `Annoying`), *Sick Cam* (`World`, `Annoying`), and *Spin Cam* (`World`, `Difficult`).
+
+### Changed
+- **BREAKING — Effect Pack & Effect Renames (`ChaosVI Originals`, `Chaos`, `Random Waypoint`):**
+  - Renamed shipped effect packs from `Chaos VI` -> `ChaosVI Originals` (`ChaosVI/effects/ChaosVI Originals/`) and `ChaosModV Classics` -> `Chaos` (`ChaosVI/effects/Chaos/`). Any external tools, scripts, or custom modifications targeting the old pack folder/pack names must be updated (custom user packs in `ChaosVI/effects/` are unaffected).
+  - Renamed *Create Large Radar Blip* (`create_radar_blip.lua`) -> *Random Waypoint* (`effects/Chaos/random_waypoint.lua`) and removed the non-functional blip scaling; saved per-effect weights/toggles/hotkeys for *Create Large Radar Blip* in `ChaosVI.ini` do not carry over automatically to *Random Waypoint*.
+  - Automated upgrade cleanup removes retired `Chaos VI` / `ChaosModV Classics` pack directories and stale shipped Lua files from PengVIn's `data_dir` (and `mod_dir` during installs) on startup so both packs regenerate cleanly without duplicate effects.
+
+### Fixed
+- **Script-camera cutscene handoff (`CAM.IS_CAM_RENDERING` guard):** Updated all script-camera effects (*San Andreas Car Camera*, *Forced Look Behind*, *Goodbye*, *GTA 2*, *Quake Pro*, *Sick Cam*, *Spin Cam*, *Zoom Zoom Cam*) to check `CAM.IS_CAM_RENDERING(cam)` before calling `CAM.RENDER_SCRIPT_CAMS(false, ...)` so tearing down a Chaos camera does not accidentally disable an active mission/cutscene script camera.
+
 ## [0.18.0] - 2026-12-25
 
 ### Added
