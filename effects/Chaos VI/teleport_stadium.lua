@@ -4,6 +4,7 @@ chaos.effect{
     category = "Teleport",
     metaCategory = "Harmless",
     type = "instant",
+    weight = 1,
     desc = "You're taken to Allied Crystal Stadium.",
     start = function() ChaosVI.go(ChaosVI.placeByKey.stadium) end,
 }

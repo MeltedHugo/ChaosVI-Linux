@@ -4,6 +4,7 @@ chaos.effect{
     category = "Teleport",
     metaCategory = "Probably Deadly",
     type = "instant",
+    weight = 1,
     desc = "You're taken to Mile Zero Air Station.",
     start = function() ChaosVI.go(ChaosVI.placeByKey.airbase) end,
 }

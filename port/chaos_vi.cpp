@@ -7501,6 +7501,20 @@ void buildEffectRows() {
         menu::g_dirty = true;
         menu::g_dirtyAt = GetTickCount64();
     }
+    bool tpWeighted = false;
+    for (const auto& kv : menu::g_ini) tpWeighted |= kv.first == "Chaos VI Effects/_tp_weights_v1";
+    if (!tpWeighted) {
+        for (const PackFx& p : g_packFx) {
+            if (p.idx < 0 || p.idx >= kCount || p.def.weight <= 0 || p.def.weight == 5) continue;
+            const std::string key = std::string("Chaos VI Effects/") + kEffects[size_t(p.idx)].name;
+            const std::string val = std::to_string(std::min(10, p.def.weight));
+            for (auto& kv : menu::g_ini)
+                if (kv.first == key && kv.second == "5") kv.second = val;
+        }
+        menu::g_ini.emplace_back("Chaos VI Effects/_tp_weights_v1", "1");
+        menu::g_dirty = true;
+        menu::g_dirtyAt = GetTickCount64();
+    }
     for (const std::string& cat : cats) {
         menu::add_header_note(effects, cat.c_str(), "Weight");
         const int c = catIndex(cat.c_str());

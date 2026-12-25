@@ -4,6 +4,7 @@ chaos.effect{
     category = "Teleport",
     metaCategory = "Harmless",
     type = "instant",
+    weight = 1,
     desc = "You're taken to the quarry.",
     start = function() ChaosVI.go({name = "the Quarry", x = -4168.17, y = -1226.94, z = 15.87}) end,
 }

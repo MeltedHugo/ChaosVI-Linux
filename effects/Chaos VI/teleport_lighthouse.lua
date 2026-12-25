@@ -4,6 +4,7 @@ chaos.effect{
     category = "Teleport",
     metaCategory = "Harmless",
     type = "instant",
+    weight = 1,
     desc = "You're taken to the lighthouse in Lummox County.",
     start = function() ChaosVI.go(ChaosVI.placeByKey.lighthouse) end,
 }

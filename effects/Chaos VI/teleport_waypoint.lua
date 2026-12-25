@@ -4,6 +4,7 @@ chaos.effect{
     category = "Teleport",
     metaCategory = "Harmless",
     type = "instant",
+    weight = 2,
     desc = "You're taken to the waypoint on your map.",
     start = function()
         local w = MAP._GET_WAYPOINT_COORDS()
