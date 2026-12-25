@@ -338,7 +338,15 @@ void tick() {
 void stopAllCos() {  // Clean Up Chaos
     for (Co& c : g_cos) {
         if (c.req) g_orphans.push_back(c.req);
-        if (!c.dead) finish(c);
+        if (!c.dead) {
+            if (L && c.th) {
+                const int was = g_curFx;
+                g_curFx = c.fx;
+                (void)lua_closethread(c.th, L);
+                g_curFx = was;
+            }
+            finish(c);
+        }
     }
     g_cos.clear();
 }

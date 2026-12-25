@@ -28,8 +28,12 @@ function ChaosVI.go(place)
 end
 
 -- Waits until the landing is done.
-function ChaosVI.landed()
-    while chaos.teleporting() do chaos.wait(50) end
+function ChaosVI.landed(onStep)
+    while chaos.teleporting() do
+        if onStep then onStep() end
+        chaos.wait(50)
+    end
+    if onStep then onStep() end
 end
 
 -- A spot at a random angle and distance from you, on the ground the game reports there (asked from a little above your
@@ -64,12 +68,46 @@ function ChaosVI.fake(depth)
     if not e:exists() then return end
     local from = chaos.coords(e)
     local heading = ENTITY.GET_ENTITY_HEADING(e)
+
+    -- Odd-depth fakes ("Fake Teleport" and "Fake Fake Fake Teleport") bring the player back: lock wanted level to
+    -- whatever was active before teleporting so restricted areas (prison, air station) don't add stars mid-fake.
+    local lockPolice = (depth % 2 == 1)
+    local me = chaos.player()
+    local lockedLevel = (lockPolice and me:exists()) and PLAYER.GET_PLAYER_WANTED_LEVEL(me) or nil
+    local prevMax = lockPolice and PLAYER.GET_MAX_WANTED_LEVEL() or nil
+    local function clampPolice()
+        if not lockedLevel then return end
+        local p = chaos.player()
+        if not p:exists() then return end
+        PLAYER.SET_MAX_WANTED_LEVEL(lockedLevel)
+        local cur = PLAYER.GET_PLAYER_WANTED_LEVEL(p)
+        if cur > lockedLevel then
+            PLAYER.CLEAR_PLAYER_WANTED_LEVEL(p)
+            if lockedLevel > 0 then PLAYER.VI_RAISE_PLAYER_WANTED_LEVEL(p, lockedLevel) end
+        end
+    end
+    local restored = false
+    local function restorePolice()
+        if restored then return end
+        restored = true
+        ChaosVI.holdUntil = 0
+        if lockedLevel and prevMax then
+            clampPolice()
+            PLAYER.SET_MAX_WANTED_LEVEL(prevMax)
+        end
+    end
+    local _policeGuard <close> = setmetatable({}, {__close = restorePolice})
+
+    if lockPolice then clampPolice() end
     for move = 0, depth do
         if move > 0 then
             local gap = move == 1 and 4 + math.random() * 2 or 2.5 + math.random() * 1.5
             local untilT = chaos.now() + gap
             ChaosVI.holdUntil = untilT + 15
-            while chaos.now() < untilT do chaos.wait(100) end
+            while chaos.now() < untilT do
+                if lockPolice then clampPolice() end
+                chaos.wait(50)
+            end
         end
         local started
         if move % 2 == 0 then
@@ -78,12 +116,19 @@ function ChaosVI.fake(depth)
             started = chaos.teleport(from, {heading = heading, mode = "exact"})
         end
         if not started then
-            ChaosVI.holdUntil = 0
+            restorePolice()
             return
         end
-        ChaosVI.landed()
+        ChaosVI.landed(lockPolice and clampPolice or nil)
         if move >= 1 then chaos.reveal(fakeNames[math.min(move, 4)]) end
     end
-    ChaosVI.holdUntil = 0
+    if lockPolice then
+        -- Hold lock briefly after returning so streaming out of a restricted area doesn't add late stars.
+        for _ = 1, 4 do
+            clampPolice()
+            chaos.wait(50)
+        end
+    end
+    restorePolice()
     chaos.log(fakeNames[depth] .. ": done (" .. (depth % 2 == 1 and "back where you were" or "there for real") .. ")")
 end
