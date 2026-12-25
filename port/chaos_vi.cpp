@@ -5427,7 +5427,8 @@ bool isCutsceneDisruptive(const Effect& e) {
         "Yeet", "Sideways Yeet", "Ragdoll", "Take a Piss", "Animal Planet",
         "1HP", "Take Damage", "1% Chance of Death", "Ignite Player",
         "Stop", "Invert Current Velocity", "Wrong Way", "Freeze Car",
-        "Public Transport", "YELLOW CAR", "Euro Truck Simulator", "Attach to Nearest Car"
+        "Public Transport", "YELLOW CAR", "Euro Truck Simulator", "Attach to Nearest Car",
+        "There Aren't Cougars in Missions"
     };
     for (const char* n : kBlocked)
         if (strcmp(e.name, n) == 0) return true;
