@@ -46,7 +46,7 @@ local function makeFollow(me)
 end
 
 chaos.effect{
-    name = "Follow Player",
+    name = "Fanclub",
     category = "Peds",
     metaCategory = "Annoying",
     type = "short",
