@@ -78,9 +78,11 @@ install -m 644 "$ROOT/mod.toml" "$MOD_DIR/mod.toml"
 if [[ "$WAS_ENABLED" -eq 1 ]]; then
     sed -i 's/^enabled = false$/enabled = true/' "$MOD_DIR/mod.toml"
 fi
+rm -rf "$MOD_DIR/ChaosVI/effects/Chaos VI" "$MOD_DIR/ChaosVI/effects/ChaosModV Classics"
 for pack_dir in "$ROOT/effects"/*/; do
     [[ -d "$pack_dir" ]] || continue
     pack_name="$(basename "$pack_dir")"
+    rm -rf "$MOD_DIR/ChaosVI/effects/$pack_name"
     mkdir -p "$MOD_DIR/ChaosVI/effects/$pack_name"
     cp -a "$pack_dir/." "$MOD_DIR/ChaosVI/effects/$pack_name/"
 done

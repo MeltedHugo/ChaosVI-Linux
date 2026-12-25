@@ -4931,8 +4931,8 @@ std::string packNameFor(const std::wstring& folder, const char* folderName) {
     while (!pi.name.empty() && pi.name.back() == ' ') pi.name.pop_back();
     if (pi.name.empty()) pi.name = folderName;
     pi.raw = pi.name;
-    // v0.14.0: only the effects\Chaos VI folder (the built-in effects, a Lua pack) may be called Chaos VI
-    bool clash = _stricmp(pi.name.c_str(), "Chaos VI") == 0 && _stricmp(folderName, "Chaos VI") != 0;
+    // v0.14.0: reserve the built-in pack name "ChaosVI Originals" for its own folder
+    bool clash = _stricmp(pi.name.c_str(), "ChaosVI Originals") == 0 && _stricmp(folderName, "ChaosVI Originals") != 0;
     for (const PackInfo& o : g_packInfo) clash = clash || _stricmp(o.name.c_str(), pi.name.c_str()) == 0;
     if (clash) pi.name += std::string(" (") + folderName + ")";
     if (!js.empty()) {
@@ -5055,8 +5055,9 @@ void loadPacks() {
     createDirW(menu::dataDir() + L"ChaosVI");
     createDirW(dataRoot);
     createDirW(menu::dataDir() + L"ChaosVI/sounds");  // v0.14.5: where your activate.mp3 goes
-    if (!pathExistsW(modRoot + L"Chaos VI") && !pathExistsW(dataRoot + L"Chaos VI"))
-        logLine("chaos: effects/Chaos VI is missing: Chaos VI's own effects won't be there");
+    if (!pathExistsW(modRoot + L"ChaosVI Originals") && !pathExistsW(dataRoot + L"ChaosVI Originals") &&
+        !pathExistsW(modRoot + L"Chaos VI") && !pathExistsW(dataRoot + L"Chaos VI"))
+        logLine("chaos: effects/ChaosVI Originals is missing: Chaos VI's original effects won't be there");
 }
 #include "lua_packs.inc"  // v0.12.0: effect packs written in Lua
 
@@ -7546,14 +7547,20 @@ void buildEffectRows() {
     }
     // Effects by Pack (v0.11.2): the same weights, one header per pack, built-in first; not saved here (the rows on Choose
     // Effects are; each change is copied to the other).
-    std::vector<std::string> packs{"Chaos VI"};
+    std::vector<std::string> packs;
+    for (const char* preferred : {"ChaosVI Originals", "Chaos"})
+        for (const PackFx& p : g_packFx)
+            if (p.pack == preferred && std::find(packs.begin(), packs.end(), p.pack) == packs.end()) {
+                packs.push_back(p.pack);
+                break;
+            }
     for (const PackFx& p : g_packFx)
         if (std::find(packs.begin(), packs.end(), p.pack) == packs.end()) packs.push_back(p.pack);
     g_packRow.assign(size_t(kCount), 0);
     for (const std::string& pk : packs) {
         int count = 0;
         for (int i = 0; i < kCount; ++i) count += pk == packOf(i);
-        const std::string head = (pk == "Chaos VI" ? std::string("Chaos VI (built in)") : pk) + ": " + std::to_string(count) +
+        const std::string head = pk + ": " + std::to_string(count) +
                                  (count == 1 ? " effect" : " effects");
         menu::add_header_note(byPack, head.c_str(), "Weight");
         // v0.13.6: the pack's pack.json, if it has one: who made it and what it is, on a row of its own

@@ -1370,6 +1370,11 @@ void load() {
     const std::wstring dataRoot = menu::dataDir() + L"ChaosVI/effects/";
     if (normPathW(dataRoot) != normPathW(roots[0])) roots.push_back(dataRoot);
     std::vector<std::string> loadedDirs;
+    bool hasOriginals = false, hasChaos = false;
+    for (const std::wstring& root : roots) {
+        hasOriginals = hasOriginals || std::filesystem::is_directory(normPathW(root + L"ChaosVI Originals"), ec);
+        hasChaos = hasChaos || std::filesystem::is_directory(normPathW(root + L"Chaos"), ec);
+    }
     for (const std::wstring& root : roots) {
         if (!std::filesystem::is_directory(normPathW(root), ec)) continue;
         std::vector<std::wstring> folders;  // v0.12.2: pack folders in name order too, so a pack's _shared.lua comes first
@@ -1377,6 +1382,7 @@ void load() {
             if (!ent.is_directory(ec)) continue;
             std::string fn = ent.path().filename().string();
             if (fn.empty() || fn[0] == '.') continue;
+            if ((hasOriginals && fn == "Chaos VI") || (hasChaos && fn == "ChaosModV Classics")) continue;
             if (std::find(loadedDirs.begin(), loadedDirs.end(), fn) != loadedDirs.end()) continue;
             loadedDirs.push_back(fn);
             folders.push_back(utf8ToWide(fn));

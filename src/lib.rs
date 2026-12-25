@@ -57,16 +57,47 @@ fn sync_file_if_changed(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Res
     Ok(true)
 }
 
+fn prune_shipped_pack_extras(root: &Path, pack: &str, shipped_set: &[&str]) -> io::Result<()> {
+    let dir = root.join(pack);
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_file() {
+            if let Ok(rel) = path.strip_prefix(root) {
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                if !shipped_set.iter().any(|s| *s == rel_str) {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn ensure_shipped_effects(mod_dir: &Path, data_dir: &Path) -> io::Result<usize> {
-    if mod_dir.join("ChaosVI/effects/Chaos VI").is_dir() {
+    let root = data_dir.join("ChaosVI/effects");
+    let _ = fs::remove_dir_all(root.join("Chaos VI"));
+    let _ = fs::remove_dir_all(root.join("ChaosModV Classics"));
+
+    if mod_dir.join("ChaosVI/effects/ChaosVI Originals").is_dir() {
+        let _ = fs::remove_dir_all(mod_dir.join("ChaosVI/effects/Chaos VI"));
+        let _ = fs::remove_dir_all(mod_dir.join("ChaosVI/effects/ChaosModV Classics"));
         return Ok(0);
     }
-    let root = data_dir.join("ChaosVI/effects");
+
     let mut written = 0;
+    let mut rels = Vec::with_capacity(SHIPPED_EFFECTS.len());
     for (rel, bytes) in SHIPPED_EFFECTS {
+        rels.push(*rel);
         if sync_file_if_changed(&root.join(rel), bytes, None)? {
             written += 1;
         }
+    }
+    for pack in ["ChaosVI Originals", "Chaos"] {
+        let _ = prune_shipped_pack_extras(&root, pack, &rels);
     }
     Ok(written)
 }
@@ -365,12 +396,12 @@ mod tests {
         assert!(
             SHIPPED_EFFECTS
                 .iter()
-                .any(|(p, _)| *p == "Chaos VI/pack.json")
+                .any(|(p, _)| *p == "ChaosVI Originals/pack.json")
         );
         assert!(
             SHIPPED_EFFECTS
                 .iter()
-                .any(|(p, _)| *p == "ChaosModV Classics/pack.json")
+                .any(|(p, _)| *p == "Chaos/pack.json")
         );
     }
 
@@ -382,8 +413,20 @@ mod tests {
 
         let written = ensure_shipped_effects(&mod_dir, &data_dir).unwrap();
         assert_eq!(written, SHIPPED_EFFECTS.len());
-        assert!(data_dir.join("ChaosVI/effects/Chaos VI/pack.json").is_file());
+        assert!(data_dir.join("ChaosVI/effects/ChaosVI Originals/pack.json").is_file());
         assert_eq!(ensure_shipped_effects(&mod_dir, &data_dir).unwrap(), 0);
+
+        // Legacy pack folders and stale shipped Lua files are cleaned up without touching user packs.
+        let legacy1 = data_dir.join("ChaosVI/effects/Chaos VI");
+        let legacy2 = data_dir.join("ChaosVI/effects/ChaosModV Classics");
+        let stale = data_dir.join("ChaosVI/effects/Chaos/create_radar_blip.lua");
+        fs::create_dir_all(&legacy1).unwrap();
+        fs::create_dir_all(&legacy2).unwrap();
+        fs::write(&stale, "-- old").unwrap();
+        let _ = ensure_shipped_effects(&mod_dir, &data_dir).unwrap();
+        assert!(!legacy1.exists());
+        assert!(!legacy2.exists());
+        assert!(!stale.exists());
 
         // User-added packs in data_dir stay intact.
         let custom = data_dir.join("ChaosVI/effects/CustomPack/test.lua");
