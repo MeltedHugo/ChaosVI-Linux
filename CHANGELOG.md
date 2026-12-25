@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-25
+
 ### Added
 - **Enable / Disable Effects menu (`Chaos VI -> Enable / Disable Effects`):** Toggle entire meta-categories (**Certainly Deadly**, **Probably Deadly**, **Difficult**, **Annoying**, **Harmless**, **Screen Effects**, custom pack meta-categories, or **Uncategorized** when omitted) on/off via master switches, use one-click presets (**Enable Everything**, **No Deadly Effects**, **Harmless Only**), or open each meta-category to toggle individual effects cleanly—persisted automatically to `ChaosVI.ini`.
 - **Lua-defined `metaCategory` field:** Moved meta-category assignment into each `.lua` effect file (`metaCategory = "..."`) with dynamic `"Uncategorized"` fallback and custom effect authoring docs in `README.md`.
