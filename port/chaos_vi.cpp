@@ -284,8 +284,71 @@ template <class T> void sortByDistance(std::vector<T>& v, Vector3 c) {
     std::sort(d.begin(), d.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
     for (size_t k = 0; k < v.size(); ++k) v[k] = d[k].second;
 }
+template <class T>
+std::vector<T> poolEntitiesWithin(int kind, float radius, int max, bool isPed, bool* poolOk) {
+    std::vector<T> out;
+    if (poolOk) *poolOk = false;
+    const Ped me = self();
+    const Entity refEnt = mover();
+    if (!exists(me) || !exists(refEnt)) return out;
+    const Vector3 c = coords(refEnt);
+    const Vehicle mine = myVehicle();
+    static std::vector<Entity> pool(1024);
+    int n = worldGetAll(kind, pool.data(), int(pool.size()));
+    if (n > int(pool.size())) {
+        pool.resize(size_t(n) + 128);
+        n = worldGetAll(kind, pool.data(), int(pool.size()));
+    }
+    if (n >= 0 && poolOk) *poolOk = true;
+    std::vector<Entity> raw;
+    raw.reserve(size_t(std::max(0, n)) + 64);
+    auto addRaw = [&](const Entity& e) {
+        if (!exists(e)) return;
+        for (const Entity& o : raw)
+            if (o == e) return;
+        raw.push_back(e);
+    };
+    for (int i = 0; i < std::min(n, int(pool.size())); ++i) addRaw(pool[size_t(i)]);
+    if (g_nearbyOk) {
+        if (isPed) {
+            scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(me, buf, -1); }, addRaw);
+        } else {
+            scanManaged([&](Any buf) { PED::GET_PED_NEARBY_VEHICLES(me, buf); }, addRaw);
+        }
+    }
+    std::vector<std::pair<float, T>> found;
+    found.reserve(raw.size());
+    for (const Entity& e : raw) {
+        if (isPed) {
+            if (e == me || (g_hiddenSelf.valid() && e == g_hiddenSelf) || !ENTITY::IS_ENTITY_A_PED(e) ||
+                PED::IS_PED_A_PLAYER(e))
+                continue;
+        } else {
+            if (e == mine || !ENTITY::IS_ENTITY_A_VEHICLE(e)) continue;
+        }
+        const float d = dist(coords(e), c);
+        if (d <= radius) found.emplace_back(d, T(e));
+    }
+    std::sort(found.begin(), found.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    static bool logged[2] = {false, false};
+    const int li = isPed ? 0 : 1;
+    if (!logged[li]) {
+        logged[li] = true;
+        char msg[160];
+        snprintf(msg, sizeof msg, "chaos: worldGetAll(%s) -> %d (within %.0fm: %zu, closest %.1fm)",
+                 isPed ? "PEDS" : "VEHICLES", n, radius, found.size(), found.empty() ? -1.f : found[0].first);
+        logLine(msg);
+    }
+    if (max > 0 && int(found.size()) > max) found.resize(size_t(max));
+    out.reserve(found.size());
+    for (const auto& it : found) out.push_back(it.second);
+    return out;
+}
+
 std::vector<Ped> nearbyPeds(float radius, int max) {
-    std::vector<Ped> out;
+    bool poolOk = false;
+    std::vector<Ped> out = poolEntitiesWithin<Ped>(VH_WORLD_PEDS, radius, max, true, &poolOk);
+    if (poolOk) return out;
     const Ped me = self();
     if (!g_nearbyOk || !me.valid()) return out;
     const Vector3 c = coords(me);
@@ -295,7 +358,9 @@ std::vector<Ped> nearbyPeds(float radius, int max) {
 }
 
 std::vector<Vehicle> nearbyVehicles(float radius, int max) {
-    std::vector<Vehicle> out;
+    bool poolOk = false;
+    std::vector<Vehicle> out = poolEntitiesWithin<Vehicle>(VH_WORLD_VEHICLES, radius, max, false, &poolOk);
+    if (poolOk) return out;
     const Ped me = self();
     if (!g_nearbyOk || !me.valid()) return out;
     const Vector3 c = coords(me);
@@ -4309,7 +4374,10 @@ void wallLeft() {  // UI fiber, every frame: the wall's time is up
 
 bool wild(const Entity& e) { return exists(e) && e != self() && !ENTITY::IS_ENTITY_A_MISSION_ENTITY(e); }
 std::vector<Vehicle> vehiclesWide(float radius, size_t max) {
-    std::vector<Vehicle> list = nearbyVehicles(radius, int(max));
+    bool poolOk = false;
+    std::vector<Vehicle> list = poolEntitiesWithin<Vehicle>(VH_WORLD_VEHICLES, radius, int(max), false, &poolOk);
+    if (poolOk) return list;
+    list = nearbyVehicles(radius, int(max));
     const Ped me = self();
     const Vector3 c = coords(me);
     const Vehicle mine = myVehicle();
@@ -4326,10 +4394,12 @@ std::vector<Vehicle> vehiclesWide(float radius, size_t max) {
     }
     return list;
 }
-// v0.12.4: people well beyond your own list (it only holds the closest few): yours, plus those known to every 4th
-// person on it, as vehiclesWide does for vehicles.
+// v0.12.4: people well beyond your own list (it only holds the closest few): pool-backed when available, else nearbyPeds.
 std::vector<Ped> pedsWide(float radius, size_t max) {
-    std::vector<Ped> list = nearbyPeds(radius, int(max));
+    bool poolOk = false;
+    std::vector<Ped> list = poolEntitiesWithin<Ped>(VH_WORLD_PEDS, radius, int(max), true, &poolOk);
+    if (poolOk) return list;
+    list = nearbyPeds(radius, int(max));
     const Vector3 c = coords(self());
     const size_t firstLot = list.size();
     for (size_t k = 0; k < firstLot && k < 64 && list.size() < max; k += 4) pedsKnownTo(list[k], c, radius, int(max), list);
