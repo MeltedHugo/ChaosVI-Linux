@@ -8,9 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-25
+
 ### Added
+- **Screen Shader Effects (`Chaos`, 5 Vulkan compute effects):**
+  - *Arced Screen*, *Colorful World*, *Dimension Warp*, *Fourth Dimension*, and *RGB Land* (`World`, `Screen Effects`, `short`).
 - **Peds & Companion Effects (`Chaos`, 5 effects):**
-  - *Stop and Stare* (`Annoying`, `short`), *Cowering Peds* (`Harmless`, `short`), *Follow Player* (`Annoying`, `short`), *Ghost Town* (`Harmless`, `long`), and *Friendly Companion* (`Harmless`, `long` — loyal dog defender).
+  - *Stop and Stare* (`Annoying`, `short`), *Cowering Peds* (`Harmless`, `short`), *Fanclub* (`Annoying`, `short`), *Ghost Town* (`Harmless`, `long` — also disables ambient road population to clear distant traffic), and *Friendly Companion* (`Harmless`, `long` — loyal dog defender).
+- **Pool-Backed Entity Scanning:** Added `chaos.allPeds` / `chaos.allVehicles` and upgraded `pedsWide`, `vehiclesWide`, `nearbyPeds`, and `nearbyVehicles` to merge `worldGetAll` pool scans with `GET_PED_NEARBY_*`, allowing wide-radius ped and vehicle effects to reach across the full loaded pool.
+
+### Fixed
+- **Beyblade (`ChaosVI Originals`):** Wakes sleeping physics and releases handbrakes on parked cars while spinning yaw cleanly every frame via `ENTITY.SET_ENTITY_ROTATION` + `ENTITY.SET_ENTITY_ANGULAR_VELOCITY` so both parked and occupied vehicles spin around the player.
 
 ## [0.19.0] - 2026-12-25
 
