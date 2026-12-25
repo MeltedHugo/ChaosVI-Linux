@@ -248,9 +248,10 @@ KeroItem addItem(KeroMenu m, Kind k, const char* label, const char* desc) {
     return h;
 }
 void add_header(KeroMenu m, const char* label) { addItem(m, Kind::Header, label, ""); }
-void add_header_note(KeroMenu m, const char* label, const char* note) {
+KeroItem add_header_note(KeroMenu m, const char* label, const char* note) {
     const int h = addItem(m, Kind::Header, label, "");
     g_items[size_t(h - 1)].hint = note ? note : "";
+    return h;
 }
 KeroItem add_toggle(KeroMenu m, const char* label, const char* desc, int32_t initial, ToggleFn fn, void* user) {
     const KeroItem h = addItem(m, Kind::Toggle, label, desc);
@@ -367,6 +368,9 @@ void item_set_text(KeroItem h, const char* text) {
         it->text = text ? text : "";
         changed(*it);
     }
+}
+void item_set_hint(KeroItem h, const char* hint) {
+    if (Item* it = item(h)) it->hint = hint ? hint : "";
 }
 void item_set_secret(KeroItem h, int32_t on) {
     if (Item* it = item(h)) it->secret = on != 0;
