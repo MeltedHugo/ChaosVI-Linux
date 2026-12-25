@@ -1,0 +1,98 @@
+# Changelog
+
+All notable changes to **Chaos VI (PengVIn Linux Port)** are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+> **For new releases:** Write changes under `## [Unreleased]`, then move them under a `## [X.Y.Z] - YYYY-MM-DD` heading matching your `vX.Y.Z` tag. When you push `vX.Y.Z`, [`.github/workflows/release.yml`](.github/workflows/release.yml) automatically extracts that section from this file to populate the GitHub Release description (above the install instructions).
+
+## [Unreleased]
+
+### Added
+- **Enable / Disable Effects menu (`Chaos VI -> Enable / Disable Effects`):** Toggle entire meta-categories (**Certainly Deadly**, **Probably Deadly**, **Difficult**, **Annoying**, **Harmless**, **Screen Effects**, custom pack meta-categories, or **Uncategorized** when omitted) on/off via master switches, use one-click presets (**Enable Everything**, **No Deadly Effects**, **Harmless Only**), or open each meta-category to toggle individual effects cleanly—persisted automatically to `ChaosVI.ini`.
+- **Lua-defined `metaCategory` field:** Moved meta-category assignment into each `.lua` effect file (`metaCategory = "..."`) with dynamic `"Uncategorized"` fallback and custom effect authoring docs in `README.md`.
+
+### Changed
+- Reduced default selection weight on real cross-map teleport effects (`weight = 1` on landmark teleports; `weight = 2` on *Teleport to Waypoint*, *Fake Fake Teleport*, and *Fake Fake Fake Fake Teleport*) while keeping returning fake teleports (*Fake Teleport*, *Fake Fake Fake Teleport*) at default frequency.
+
+### Fixed
+- Locked the player's wanted level to its pre-teleport value during **Fake Teleport** and **Fake Fake Fake Teleport** (and cleared the lock afterward, including on coroutine abort) so temporary stops in restricted areas like Leonida State Prison or Mile Zero Air Station do not raise wanted stars.
+- Fixed truncated escaped-quote strings in `README.md` (`What's Happening? (Meta)` description and `"It's easier to aim", they said` title).
+
+## [0.17.0] - 2026-12-24
+
+### Added
+- **Over 80 new effects in `ChaosModV Classics`** (254 total effects), spanning player, weapon, camera, physics, vehicle, NPC, clock, and world chaos:
+  - **Camera & UI:** *Too Much Information* (multi-panel live game telemetry), *GTA 2* (fixed top-down overhead camera), *Quake Pro*, *Low FOV*, *San Andreas Car Camera*, *Goodbye*, *Change Camera*, *Forced Look Behind*, *No Pausing*, *Create Large Radar Blip*, and inverted *Anti-Portrait Mode* center blackout.
+  - **Player & Combat:** *Lovers to Enemies*, *Drop Current Weapon*, *Switch to Unarmed*, *Unlimited Ammo*, *Disable Shooting*, *Disable Aiming*, *Disable Forward/Backwards Movement*, *Disable Left/Right Movement*, *Forced Walk*, *Hyper Sprint*, *Slide Run*, *Super Jump*, *Take Damage*, *1% Chance of Death*, *Slow Bleeding*, *No Ragdolls*, *Ragdoll Everyone*, *Ragdoll on Damage*, *Pinball*, *Gravity Guns*, *Portal Guns*, *Fire Bullets*, *Vehicular Bullets*, and *Caveman Combat*.
+  - **Vehicles & Traffic:** *Autopilot*, *Car Godmode*, *Vehicle OHKO*, *Car Speedup*, *Clean Car*, *Make Car Dirty*, *Crazy Steering*, *Cruise Control*, *Euro Truck Simulator*, *Faulty Gas Pedal*, *Freeze Car*, *Give Random Car a Bomb*, *Handbrake Hopping*, *HelixSnake Mode*, *Honk Boosting*, *Hovering Cars*, *Ignite Car*, *Ignite All Cars*, *Invert Current Velocity*, *LET IT RIP*, *Need a Taxi?*, *Non-Solid Car*, *No Collision*, *Public Transport*, *Spawn Dumptruck*, *Spawn Jet*, *Spawn Tug*, *Steer Bias (Left)*, *Steer Bias (Right)*, *Stop*, *Teleport All Vehicles to You*, *Walk Off*, *Wrong Way*, and *YELLOW CAR*.
+  - **Peds, World & Time:** *Here Piggy Piggy Piggy* (10 hostile wild boars), *Aimbot Peds*, *Inaccurate Peds*, *Disarm All Peds*, *Kill All Cops*, *Kill All Nearby Peds*, *Mitosis on Ped Death*, *Sacrificial Circle*, *Teleport All Peds To You*, *Forward Game Clock by a Day*, *Reverse Game Clock by a Day*, *Random Game Speed*, and *Nothing*.
+- **Engine & Lua API:** Added custom per-effect duration support, `chaos.cycleCamera()`, optional preset hashes in `chaos.spawnVehicle()`, `chaos.dressDefault()` for story character appearances, and a `Low FOV` zoom shader.
+- **Effects List UX:** Require explicit Search activation so WASD driving still works with the list open, and preserve cursor position, search text, and filters when reopening the list.
+
+### Fixed
+- *Quake Pro*: Removed camera transition lag and unlocked weapon switching.
+- *Slow Bleeding*: Spawn continuous floor blood pools while active and stop damage cleanly at 1 HP.
+- *No Collision*: Hardened handling of parked cars, roadside props, and vehicle trunks to avoid collisions and instability.
+- *Need a Taxi?* & *YELLOW CAR*: Fixed invisible vehicle spawns by spawning visible Minivan Taxis.
+- *Make Car Dirty*: Cleared wet sheen and reapplied dirt/mud so grime is clearly visible.
+- *Hyper Sprint*: Switched to probed ground movement boosts with sprinting animations.
+- *GTA 2* & *Forced Look Behind*: Locked fixed overhead camera rotation in *GTA 2* and locked vehicle camera angle in *Forced Look Behind*.
+- *Freeze Car* & *Goodbye*: Synced actual effect behavior with the 5-second countdown bar.
+- *Disable Shooting*: Enforced full weapon firing and attack control locks.
+- *Lua pack loader*: Fixed `snprintf` formatting by passing `.c_str()` instead of `std::string`.
+- Removed non-working *One Bullet Mags*.
+
+### Documentation
+- Updated `mod.toml` and `README.md` with the categorized 254-effect catalog.
+
+## [0.16.0] - 2026-12-24
+
+### Added
+- **Pre-upscale Vulkan post-processing shader pipeline** (upgrading to PengVIn Mod ABI `1.4`).
+- **25 Vulkan screen shader effects:** *4K RTX Realistic ENB Simulator*, *Anti-Portrait Mode*, *BLOOOOOM*, *Creepypasta Mode*, *Deep Fried*, *DVD Screensaver*, *Flip Screen*, *FuuF*, *Hyper LSD Mode*, *"It's easier to aim", they said*, *Literal Tunnel Vision*, *Low Res Gaming*, *LSD Trip*, *Mirrored*, *Negative*, *Night Vision*, *No Signal*, *Noire*, *Pink*, *Piss Filter*, *Portrait Mode*, *Real VR Experience*, *ScreercS*, *Very Low Res Gaming*, and *Virtual Boy*.
+
+### Fixed
+- *Ghost Vehicles*: Made vehicles translucent without turning drivers and passengers invisible.
+- *Trigger Happy*: Fixed repeated aim-cancel loop so weapons actually fire.
+- Removed non-working *Empty Magazine*.
+
+### Documentation
+- Rewrote `README.md` into a concise, categorized effect reference.
+
+## [0.15.2] - 2026-12-23
+
+### Changed
+- Updated author credit to `Ghostdudes / Ember` across manifests and notices.
+
+## [0.15.1] - 2026-12-23
+
+### Added
+- **PengVIn Actions hotkey integration** for binding Chaos toggles, menus, and effect list shortcuts via PengVIn's hotkey system.
+- **Persistent storage & asset staging:** Stored `ChaosVI.ini`, pack settings, and workshop packs in `host.data_dir` with self-contained embedded asset staging.
+- **Community & CI checks:** Pinned Rust toolchain `1.100.1` (`rust-toolchain.toml`), enforced `GLIBC <= 2.38`, verified single `pengvin_mod_entry` export, checked `enabled = false` default, and updated `Cargo.toml` lints.
+
+### Fixed
+- **Pause & cutscene safety:**
+  - Paused main chaos timer and active effect timers while navigating the pause menu or map.
+  - Guarded cutscene-breaking actions, transition states, and mission entities to prevent cutscene softlocks.
+  - Applied atomic vehicle presets in *Random Upgrade* to eliminate null-pointer crashes while still upgrading/lifting mission NPC vehicles.
+- **Effect fixes:** Fixed *Autorun* (`INPUT_SPRINT`), *Brake Failure*, *Earthquake* shake intensity, *Empty Magazine*, *Extreme Wind*, *First Person* (camera lock + saved view restore), *Ghost Vehicles* (symmetric no-collision), *Musical Chairs* (one-time swap without seat lock), *Need for Speed* (HUD overlay with speed and timer), *One Punch Peds*, *Predator Attack* (animals flee or hunt NPCs after ending), *Ragdoll* (organic stand-up delay + stuck fallback), *Recoil Chaos*, *Stuck Handbrake*, and *Trigger Happy*.
+- Removed non-working *Thermal Vision* and *Windowless Traffic*.
+
+## [0.15.0] - 2026-12-23
+
+### Added
+- **ChaosModV Classics effect pack** (initial set), including *Flapping Doors*, *Flapping Traffic Doors*, *Unlatched Doors*, *Ghostly*, *Ghost Vehicles*, *Invisible Traffic*, *Kill Traffic Engines*, *Need for Speed*, *No Health Regen*, *One Punch Peds*, *Predator Attack*, *Recoil Chaos*, *Freeze Clock*, *Explosive Ammo*, *Everyone Jumps*, *Weather Roulette*, *Honk Loop*, *Erratic Drivers*, and *Vehicle Power Boost*.
+- **Lua API additions:** `chaos.release()`, `chaos.drawRect()`, `chaos.drawText()`, and `GRAPHICS.SET_SEETHROUGH`.
+
+### Fixed
+- Resolved crashes and gameplay issues across *Ignored by Everyone*, *Spawn Tanks* (cleanup on death/safety guard), *Autorun*, *Brake Failure*, *Stuck Handbrake*, *Forced Aim*, *Extreme Wind*, *Dance Party*, *Earthquake*, *Musical Chairs*, *Superhot*, *Traffic Magnet*, *Lights Out*, *Trigger Happy*, *Ragdoll*, *Vehicle Rain*, *Big Head Mode*, and *Grenade Launchers For Everyone* (normal ammo, fight-only AI).
+
+## [0.14.10] - 2026-12-23
+
+### Added
+- **Native Linux PengVIn Mod ABI v1 port** of Chaos VI (`libchaos_vi.so`), featuring 128 Lua effects in the base `Chaos VI` pack, 6,829 native bindings (`data/lua_natives.inc`), `miniaudio` + `stb_vorbis` sound playback, and Lua 5.4.7 compiled as C++17 for safe exception unwinding.
+- **Host network-namespace bridge (`chaos-vi-bridge`):** Relays OBS Game Capture (`@/com/obsproject/vkcapture`), OBS Browser Source ballot (`http://127.0.0.1:9091`), Twitch IRC chat voting, and remote **Owncast** chat voting (`POST /api/chat/register` + WebSocket via `CONNECT_ONLY` libcurl upgrade, optional `HAS_ADMIN_ACCESS` token) across PengVIn's isolated network namespace.
+- **Stability & UX customizations:** Mission Fail / Loading Safety Guard, Cutscene Teleport Guard, and custom Chaos VI splash screen.
+- **CI/CD:** Automated GitHub Actions release workflow building `chaos-vi-linux-x86_64.tar.gz` and `.sha256` on `v*` tags.

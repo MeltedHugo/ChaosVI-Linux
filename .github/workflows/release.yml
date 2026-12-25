@@ -89,7 +89,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ inputs.tag || github.ref_name }}"
-          NOTES=$(cat <<'EOF'
+          VER="${TAG#v}"
+          CHANGELOG_NOTES=""
+          if [ -f CHANGELOG.md ]; then
+            CHANGELOG_NOTES="$(awk -v ver="$VER" '
+              BEGIN { in_sec = 0; out = ""; blanks = "" }
+              /^##[[:space:]]+/ {
+                if (in_sec) exit
+                h = $0
+                sub(/^##[[:space:]]+/, "", h)
+                gsub(/[\[\]]/, "", h)
+                sub(/[[:space:]].*$/, "", h)
+                sub(/^v/, "", h)
+                if (h == ver) { in_sec = 1; next }
+              }
+              in_sec {
+                if ($0 ~ /^[[:space:]]*$/) {
+                  if (out != "") blanks = blanks "\n"
+                } else {
+                  out = out blanks (out == "" ? "" : "\n") $0
+                  blanks = ""
+                }
+              }
+              END { if (out != "") print out }
+            ' CHANGELOG.md)"
+          fi
+          INSTALL_NOTES=$(cat <<'EOF'
           ### Install (PengVIn on Linux x86_64)
 
           Download `chaos-vi-linux-x86_64.tar.gz` and extract it into your PengVIn mods folder:
@@ -102,6 +127,11 @@ jobs:
           Enable **Chaos VI** in PengVIn (`enabled = false` by default). User settings (`ChaosVI.ini`) are stored in PengVIn's persistent mod data folder.
           EOF
           )
+          if [ -n "$CHANGELOG_NOTES" ]; then
+            NOTES=$(printf '%s\n\n---\n\n%s\n' "$CHANGELOG_NOTES" "$INSTALL_NOTES")
+          else
+            NOTES="$INSTALL_NOTES"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" chaos-vi-linux-x86_64.tar.gz chaos-vi-linux-x86_64.tar.gz.sha256 --clobber
           else
