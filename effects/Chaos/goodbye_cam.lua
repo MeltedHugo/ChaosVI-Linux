@@ -9,9 +9,17 @@ end
 
 local function setCamRender(on)
     if cam == 0 or camActive == on then return end
-    CAM.SET_CAM_ACTIVE(cam, on)
-    CAM.RENDER_SCRIPT_CAMS(on, false, 0, true, false, 0)
-    chaos.scriptCam(on and cam or 0)
+    if on then
+        CAM.SET_CAM_ACTIVE(cam, true)
+        CAM.RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0)
+        chaos.scriptCam(cam)
+    else
+        if CAM.IS_CAM_RENDERING(cam) then
+            CAM.RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0)
+        end
+        CAM.SET_CAM_ACTIVE(cam, false)
+        chaos.scriptCam(0)
+    end
     camActive = on
 end
 

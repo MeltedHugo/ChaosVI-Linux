@@ -10,6 +10,9 @@ local lookControls = {
 
 local function teardownCam()
     if cam ~= 0 then
+        if CAM.IS_CAM_RENDERING(cam) then
+            CAM.RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0)
+        end
         CAM.SET_CAM_ACTIVE(cam, false)
         CAM.DESTROY_CAM(cam, false)
         cam = 0
@@ -30,6 +33,7 @@ chaos.effect{
         if chaos.inCutscene() then
             teardownCam()
             return
+        end
         for _, c in ipairs(lookControls) do
             PAD.DISABLE_CONTROL_ACTION(0, c, true)
             PAD.DISABLE_CONTROL_ACTION(2, c, true)
