@@ -45,6 +45,41 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 - **OBS Ballot Overlay:** Enable a voting source in **Chaos VI Menu → Voting**, keep **Show Overlay** ON (and **Show Votes On Screen** OFF for OBS-only ballots), and add an OBS Browser Source for `http://127.0.0.1:9091` (`520 × 400`).
 - **Owncast (Remote VPS):** Set your **Owncast URL** (e.g. `https://stream.example.com`) and enable **Owncast Voting**. Leave **Owncast Token** blank for public chat (`POST /api/chat/register` + WebSocket), or paste an Admin Integration Access Token (`HAS_ADMIN_ACCESS`) if required.
 
+## Managing Effects In-Game
+
+Open **Chaos VI Menu (`Ctrl + .`) → Enable / Disable Effects** to toggle whole meta-categories (**Certainly Deadly**, **Probably Deadly**, **Difficult**, **Annoying**, **Harmless**, **Screen Effects**, plus **Uncategorized** if any custom effects omit `metaCategory`), apply quick presets (**No Deadly Effects**, **Harmless Only**, **Enable Everything**), or drill into any category to enable/disable individual effects. Changes persist automatically to `ChaosVI.ini`. Use **Choose Effects** for fine-grained probability weights (`0`–`10`).
+
+## Creating Custom Effects
+
+Create a pack folder at `ChaosVI/effects/<YourPack>/` inside your Chaos VI mod directory (for example `~/.local/share/PengVIn/mods/chaos-vi/ChaosVI/effects/MyPack/`), optionally with a `pack.json` (`name`, `author`, `description`, `version`, `link`), and add `.lua` files defining effects with `chaos.effect{ ... }`. Files whose names start with `_` are treated as shared helper modules rather than effects. Click **Chaos VI Menu → Reload Effects** to load edits without restarting the game.
+
+| Field | Required | Description |
+| --- | --- | --- |
+| `name` | Yes | Unique display name shown in menus, ballots, and active effect overlays. |
+| `category` | Yes | Gameplay category (`"Player"`, `"Vehicles"`, `"Peds"`, `"World"`, `"Weather"`, `"Time"`, `"Teleport"`, `"Props"`, `"Meta"`, etc.). |
+| `metaCategory` | No | Risk/style group in **Enable / Disable Effects**: `"Certainly Deadly"`, `"Probably Deadly"`, `"Difficult"`, `"Annoying"`, `"Harmless"`, `"Screen Effects"`, or a custom group name. If omitted, the effect is placed in **`"Uncategorized"`**. |
+| `type` | No | `"instant"` (default), `"short"`, `"long"`, or `"meta"`. |
+| `desc` | No | Description shown in the menu tooltip. |
+| `duration` | No | Fixed length in seconds (`> 0`), overriding the Timing setting. |
+| `weight` / `startsOff` | No | Default probability weight (`1`–`10`, default `5`) and whether the effect starts disabled (`true`/`false`). |
+| `conflict` | No | Conflict group name (two active effects sharing a group never run together). |
+| `usable` / `start` / `tick` / `stop` | `start` or `tick` | Lifecycle callbacks (`start()` once, `tick(dt)` every frame, `stop()` cleanup, `usable()` returning a boolean). |
+
+Example (`effects/MyPack/my_effect.lua`):
+
+```lua
+chaos.effect{
+    name = "Speedy Boi",
+    category = "Player",
+    metaCategory = "Harmless", -- or "Certainly Deadly", "Probably Deadly", "Difficult", "Annoying", "Screen Effects", or omit for "Uncategorized"
+    type = "short",
+    desc = "Temporarily boosts your sprint speed.",
+    start = function() chaos.notify("Gotta go fast!") end,
+    tick = function(dt) PLAYER.SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(chaos.playerId(), 1.49) end,
+    stop = function() PLAYER.SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(chaos.playerId(), 1.0) end,
+}
+```
+
 ---
 
 ## Effects (254)
@@ -63,7 +98,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | No Chaos (Meta) | `meta` | The timer stops and every effect ends; nothing starts until it's over. Enjoy the quiet. |
 | Nothing | `short` | Does absolutely nothing. Relax... probably. |
 | Re-Invoke Recent Effects (Meta) | `instant` | The last three effects happen again. |
-| What's Happening? (Meta) | `meta` | The timer bar and the effect list are replaced by just \ |
+| What's Happening? (Meta) | `meta` | The timer bar and the effect list are replaced by just "What's Happening?". |
 
 ### Peds (35)
 
@@ -311,7 +346,7 @@ Requires Rust (`cargo`, edition 2024), `gcc`/`g++`, and `libcurl` headers:
 | Effect | Type | Description |
 | --- | --- | --- |
 | 4K RTX Realistic ENB Simulator | `short` | Hyper-contrasty photorealistic reshade preset. |
-| \ | `short` | 4:3 stretched resolution for maximum competitive focus. |
+| "It's easier to aim", they said | `short` | 4:3 stretched resolution for maximum competitive focus. |
 | Anti-Gravity Zone | `short` | People and vehicles around you float up and hang in the air. |
 | Anti-Portrait Mode | `short` | A black vertical box blocks the center, leaving only left and right sides visible. |
 | BLOOOOOM | `short` | Recorded in 2008 racing game bloom. |
