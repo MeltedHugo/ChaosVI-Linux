@@ -4,7 +4,7 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 ## Highlights
 
-- **268 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 148 in `Chaos`), including 35 real-time Vulkan screen shader effects.
+- **273 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 153 in `Chaos`), including 35 real-time Vulkan screen shader effects.
 - **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
 - **Streaming & Voting Ready** — supports **Twitch**, **Owncast** (public guest WebSocket or Integration token), and **TikTok** voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
 - **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
@@ -93,7 +93,7 @@ chaos.effect{
 
 ---
 
-## Effects (268)
+## Effects (273)
 
 ### Meta (11)
 
@@ -111,12 +111,13 @@ chaos.effect{
 | Re-Invoke Recent Effects (Meta) | `instant` | The last three effects happen again. |
 | What's Happening? (Meta) | `meta` | The timer bar and the effect list are replaced by just "What's Happening?". |
 
-### Peds (37)
+### Peds (42)
 
 | Effect | Type | Description |
 | --- | --- | --- |
 | Aimbot Peds | `short` | NPCs never miss a shot. |
 | Animal Rain | `short` | Animals of every kind fall from the sky around you: gators, sharks, flamingos, frogs... |
+| Cowering Peds | `short` | Every nearby pedestrian drops down and cowers in terror. |
 | Dance Party | `short` | Everyone on foot around you (you included, cancellable by moving) starts dancing. |
 | Disarm All Peds | `instant` | Every NPC around you drops their weapons and ammo. |
 | Everyone Flees | `short` | Everyone runs from you, drivers too. |
@@ -126,7 +127,10 @@ chaos.effect{
 | Everyone Jumps | `short` | Everyone on foot around you keeps jumping. |
 | Everyone Out | `instant` | Everyone in the vehicles around you gets out. |
 | Explosive Peds | `short` | Anyone near you who gets hurt, knocked over or killed blows up. |
+| Follow Player | `short` | Everyone nearby crowds behind you and follows you everywhere. |
+| Friendly Companion | `long` | Spawns a loyal dog companion that follows and defends you. |
 | Frozen Peds | `short` | Everyone around you is stuck where they stand, drivers and their cars too. |
+| Ghost Town | `long` | Clears ambient pedestrians and traffic so the streets feel completely deserted. |
 | Grenade Launchers For Everyone | `instant` | You and everyone around you get a grenade launcher. |
 | Here Piggy Piggy Piggy | `instant` | Spawns 10 hostile wild boars around you. |
 | Ignite Peds | `instant` | People around you catch fire, drivers too. |
@@ -147,6 +151,7 @@ chaos.effect{
 | Ragdoll Everyone | `instant` | Knocks you and everyone around you flat on the ground. |
 | Sacrificial Circle | `instant` | Six hostile launcher-wielding mercenaries surround you in a circle. |
 | Spawn Police | `instant` | A cop or two appear right next to you, and they're after you. |
+| Stop and Stare | `short` | Everyone nearby stops dead in their tracks and stares right at you. |
 | Surprise Passengers | `instant` | People nearby are suddenly sitting in your vehicle's free seats. |
 | Teleport All Peds To You | `instant` | Teleports nearby pedestrians right around you. |
 | There Aren't Cougars in Missions | `instant` | Spawns a hostile Florida panther right behind you that attacks immediately. |

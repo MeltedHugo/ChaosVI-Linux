@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Peds & Companion Effects (`Chaos`, 5 effects):**
+  - *Stop and Stare* (`Annoying`, `short`), *Cowering Peds* (`Harmless`, `short`), *Follow Player* (`Annoying`, `short`), *Ghost Town* (`Harmless`, `long`), and *Friendly Companion* (`Harmless`, `long` — loyal dog defender).
+
 ## [0.19.0] - 2026-12-25
 
 ### Added
