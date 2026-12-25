@@ -2093,8 +2093,9 @@ void morphTick() {
     }
 }
 bool peeBodyBusy();
+bool zooBusy();
 bool morphOk() {
-    return !g_morph.on && !g_morph.busy && !g_morph.original.valid() && !peeBodyBusy() && exists(self()) && !PED::IS_PED_DEAD_OR_DYING(self(), TRUE);
+    return !g_morph.on && !g_morph.busy && !g_morph.original.valid() && !peeBodyBusy() && !zooBusy() && exists(self()) && !PED::IS_PED_DEAD_OR_DYING(self(), TRUE);
 }
 void morphStart(bool furry) {
     if (g_morph.busy) return;  // v0.14.7: it's still going: this one is the same one
@@ -2205,6 +2206,7 @@ void whoJob(void*) {
     logLine(msg);
     g_whoBusy = false;
 }
+bool zooBusy();
 bool suitBusy();
 // Worker fiber: your own look back when Who Am I? ends (v0.13.5): every piece you wore before that isn't on now, by
 // its key; clothes of the look in places you had none taken off; and, if your own head or body still didn't come
@@ -2437,7 +2439,7 @@ again:
     logLine(m);
 }
 bool outfitOk() {
-    return looks::piecesOk() && !suitBusy() && !g_who.on && !g_whoBusy && !g_morph.on && !g_morph.busy &&
+    return looks::piecesOk() && !suitBusy() && !zooBusy() && !g_who.on && !g_whoBusy && !g_morph.on && !g_morph.busy &&
            !g_morph.original.valid() && leadOf(self()) >= 0 && !PED::IS_PED_DEAD_OR_DYING(self(), TRUE);
 }
 void outfitStart() {
@@ -2452,7 +2454,7 @@ void outfitStart() {
 // v0.13.5: a Long effect: the look comes off again when it ends (whoBackJob).
 bool isMan(const Ped& p) { return leadOf(p) == 1 || (leadOf(p) != 0 && PED::IS_PED_MALE(p)); }
 bool whoOk() {
-    return !g_whoBusy && !g_who.on && !suitBusy() && !g_morph.on && !g_morph.busy && !g_morph.original.valid() && !peeBodyBusy() &&
+    return !g_whoBusy && !g_who.on && !suitBusy() && !zooBusy() && !g_morph.on && !g_morph.busy && !g_morph.original.valid() && !peeBodyBusy() &&
            leadOf(self()) >= 0 && !PED::IS_PED_DEAD_OR_DYING(self(), TRUE);
 }
 void whoStart() {
@@ -2585,7 +2587,7 @@ void suitTick() {
     // if the game dresses him again, it stays that way until the effect ends.
 }
 bool suitBusy() { return g_suit.on || g_suit.busy || g_suit.back; }
-bool furryOk() { return morphOk() && !g_suit.on && !g_suit.busy && !g_suit.back; }
+bool furryOk() { return morphOk() && !g_suit.on && !g_suit.busy && !g_suit.back && !zooBusy(); }
 double g_furryStarsAt = 0;  // v0.13.0: when the stars come (0: none to come)
 int g_furryStarsTries = 0;
 void furryStarsTick() {
@@ -2629,6 +2631,303 @@ void furryStop() {
         return;
     }
     morphStop();
+}
+
+// ---- Zootopia: every human ped nearby (including mission NPCs and the player, even in cutscenes) wears a fursuit
+// without touching police wanted behavior or ped AI/tasks, then restores their original outfits on stop.
+struct ZooKey {
+    uint64_t a = 0, b = 0;
+    bool operator==(const ZooKey& o) const { return a == o.a && b == o.b; }
+};
+struct ZooHash {
+    size_t operator()(const ZooKey& k) const { return size_t(k.a ^ (k.b * 0x9E3779B97F4A7C15ull)); }
+};
+ZooKey zooKey(const Ped& p) { return {p.a, p.b}; }
+struct ZooEntry {
+    Ped ped;
+    uint32_t outfit = 0;
+    std::vector<looks::Piece> pieces;
+    bool replacedLook = false;
+};
+struct ZooState {
+    bool on = false, busy = false, back = false;
+    double nextScan = 0;
+    Ped donor;
+    std::unordered_map<ZooKey, ZooEntry, ZooHash> entries;
+    std::unordered_set<ZooKey, ZooHash> skip;
+} g_zoo;
+bool zooBusy() { return g_zoo.on || g_zoo.busy || g_zoo.back; }
+bool zooWearExtra(Ped p, uint32_t item, uint32_t pack, int gender, int waits) {
+    const uint64_t lo = uint64_t(item) | (uint64_t(pack) << 32);
+    const uint32_t hi = uint32_t(((gender == 1 ? 1 : 0) << 4) | 1) | (0x04u << 8) | (0x0Fu << 16) | (0xFFu << 24);
+    return looks::wearKey(p, lo, hi, waits);
+}
+void zooDonorClear() {
+    if (exists(g_zoo.donor)) dropEntity(g_zoo.donor, true);
+    g_zoo.donor = Ped{};
+}
+bool zooDonorEnsure() {
+    if (exists(g_zoo.donor)) return true;
+    const uint64_t key = modelKey(kFurryModel);
+    if (!bool8(vh::invoke<uint64_t>(kIsModelAPed, key))) return false;
+    loadPedModel(key);
+    const Vector3 c = coords(self());
+    Ped dp;
+    const bool made = spawnPed(key, vec(c.x, c.y, c.z + 60.f), 0.f, &dp) && dp.valid() && exists(dp);
+    vh::invoke<void>(kModelNoLongerNeeded, key);
+    if (!made) return false;
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(dp, TRUE, TRUE);
+    hidePed(dp, true);
+    WAIT(200);
+    if (g_suitLook < 0 && g_zoo.on && exists(dp)) suitLook(dp);
+    g_zoo.donor = dp;
+    return true;
+}
+void zooRestoreEntry(ZooEntry& e, VhOutfitApply apply, VhOutfitRelease release, bool selfProtected) {
+    if (exists(e.ped) && !selfProtected) {
+        if (e.outfit && apply && apply(e.ped, e.outfit)) {
+            // Native outfit restore succeeded cleanly.
+        } else if (looks::piecesOk()) {
+            looks::takeOff(e.ped, {kCostumeCat});
+            if (e.replacedLook) {
+                std::vector<looks::Piece> now;
+                if (looks::worn(e.ped, &now)) {
+                    std::vector<uint32_t> extra;
+                    for (const looks::Piece& x : now)
+                        if ((looks::clothing(x.cat) || looks::bodyOrHair(x.cat)) &&
+                            std::none_of(e.pieces.begin(), e.pieces.end(), [&](const looks::Piece& y) { return y.item == x.item; }))
+                            extra.push_back(x.cat);
+                    if (!extra.empty()) looks::takeOff(e.ped, extra);
+                }
+                const char* dwhy = "";
+                looks::wearFrom(e.ped, vh::invoke<uint64_t>(kGetEntityModel, e.ped), 0, &dwhy);
+            }
+            std::vector<looks::Piece> cur;
+            looks::worn(e.ped, &cur);
+            for (const looks::Piece& x : e.pieces) {
+                if (!exists(e.ped)) break;
+                if (std::any_of(cur.begin(), cur.end(), [&](const looks::Piece& y) { return y.item == x.item; })) continue;
+                const char* dwhy = "";
+                if (x.keyed) looks::wearKey(e.ped, x.lo, x.hi, 6);
+                else if (x.item) looks::wearItem(e.ped, x.item, &dwhy, 6);
+            }
+        }
+    }
+    if (e.outfit && release) release(e.outfit);
+    e.outfit = 0;
+}
+void KEROSENE_CALL zooJob(void*) {
+    struct Done { ~Done() { g_zoo.busy = false; } } done;
+    if (!g_zoo.on || !looks::piecesOk()) { g_zoo.nextScan = g_now + 0.75; return; }
+    static const VhOutfitSave save = vhFn<VhOutfitSave>("outfitSave");
+    static const VhOutfitApply apply = vhFn<VhOutfitApply>("outfitApply");
+    static const VhOutfitRelease release = vhFn<VhOutfitRelease>("outfitRelease");
+
+    // 1. Prune despawned peds first so outfitSave collection handles never leak.
+    for (auto it = g_zoo.entries.begin(); it != g_zoo.entries.end();) {
+        if (!exists(it->second.ped)) {
+            if (it->second.outfit && release) release(it->second.outfit);
+            it = g_zoo.entries.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (g_zoo.skip.size() > 256) g_zoo.skip.clear();
+    const bool firstPass = g_zoo.entries.empty() && !exists(g_zoo.donor);
+    zooDonorEnsure();
+    if (!g_zoo.on) return;
+
+    const Ped me = self();
+    const bool skipMe = g_morph.on || g_morph.busy || g_suit.on || g_suit.busy || g_who.on || g_whoBusy;
+    const Vector3 ref = inCutscene() ? CAM::GET_FINAL_RENDERED_CAM_COORD() : coords(me);
+
+    // 2. Gather human peds from the full ped pool (including cutscene/mission actors & passengers).
+    std::vector<Ped> raw;
+    {
+        static std::vector<Entity> pool(512);
+        int n = worldGetAll(VH_WORLD_PEDS, pool.data(), int(pool.size()));
+        if (n > int(pool.size())) {
+            pool.resize(size_t(n) + 128);
+            n = worldGetAll(VH_WORLD_PEDS, pool.data(), int(pool.size()));
+        }
+        if (n > 0) {
+            for (int i = 0; i < std::min(n, int(pool.size())); ++i) raw.push_back(Ped(pool[size_t(i)]));
+        } else {
+            raw = pedsWide(160.f, 64);
+            if (exists(me)) raw.push_back(me);
+        }
+    }
+    struct Cand { Ped ped; int prio; float dist; };
+    std::vector<Cand> cands;
+    cands.reserve(raw.size());
+    std::unordered_set<ZooKey, ZooHash> seen;
+    for (const Ped& p : raw) {
+        if (!exists(p)) continue;
+        if (p == g_zoo.donor || p == g_suitDonor || p == g_suitDonor2 || p == g_hiddenSelf) continue;
+        if (p == me && skipMe) continue;
+        const ZooKey k = zooKey(p);
+        if (!seen.insert(k).second) continue;
+        if (g_zoo.entries.count(k) || g_zoo.skip.count(k)) continue;
+        if (!PED::IS_PED_HUMAN(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) continue;
+        const bool mission = p != me && ENTITY::IS_ENTITY_A_MISSION_ENTITY(p) != FALSE;
+        const float d = p == me ? 0.f : dist(coords(p), ref);
+        if (p != me && d > (mission ? 350.f : 160.f)) continue;
+        cands.push_back({p, p == me ? 0 : mission ? 1 : 2, d});
+    }
+    std::sort(cands.begin(), cands.end(), [](const Cand& x, const Cand& y) {
+        return x.prio != y.prio ? x.prio < y.prio : x.dist < y.dist;
+    });
+
+    constexpr size_t kZooCap = 48;
+    constexpr size_t kZooOutfitCap = 36;
+    int savedCount = 0;
+    for (const auto& kv : g_zoo.entries)
+        if (kv.second.outfit) ++savedCount;
+
+    // 3. Pass 1: try direct animal costume piece (preserves ped's clothes/role); queue wearFrom fallback where needed.
+    struct LookTry { ZooKey key; ZooEntry entry; };
+    std::vector<LookTry> lookPending;
+    int dressedItem = 0, dressedLook = 0, skipped = 0;
+    bool playerOk = skipMe ? false : (g_zoo.entries.count(zooKey(me)) > 0);
+    std::string lastWhy;
+    int step = 0;
+    for (const Cand& c : cands) {
+        if (!g_zoo.on) break;
+        if (g_zoo.entries.size() + lookPending.size() >= kZooCap) {
+            if (c.prio >= 2) break;
+            ZooKey victim{};
+            float farDist = -1.f;
+            for (const auto& kv : g_zoo.entries) {
+                if (kv.second.ped == me || (exists(kv.second.ped) && ENTITY::IS_ENTITY_A_MISSION_ENTITY(kv.second.ped))) continue;
+                const float ed = exists(kv.second.ped) ? dist(coords(kv.second.ped), ref) : 9999.f;
+                if (ed > farDist) { farDist = ed; victim = kv.first; }
+            }
+            if (!victim.a && !victim.b) break;
+            auto vit = g_zoo.entries.find(victim);
+            if (vit != g_zoo.entries.end()) {
+                if (vit->second.outfit) --savedCount;
+                zooRestoreEntry(vit->second, apply, release, false);
+                g_zoo.entries.erase(vit);
+            }
+        }
+        const Ped p = c.ped;
+        if (!exists(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) continue;
+        if (hasCostume(p)) {
+            if (p == me) playerOk = true;
+            g_zoo.skip.insert(zooKey(p));
+            continue;
+        }
+        ZooEntry e;
+        e.ped = p;
+        if (save && (savedCount < int(kZooOutfitCap) || c.prio < 2)) {
+            e.outfit = save(p);
+            if (e.outfit) ++savedCount;
+        }
+        looks::worn(p, &e.pieces);
+        const char* why = "";
+        const int wFirst = (firstPass && step == 0) || p == me ? 15 : 2;
+        const int gen = isMan(p) ? 1 : 2;
+        bool on = looks::wearItem(p, kOutfit2[0].item, &why, wFirst) && hasCostume(p);
+        if (!on && exists(p) && kOutfit2[0].pack)
+            on = zooWearExtra(p, kOutfit2[0].item, kOutfit2[0].pack, gen, wFirst) && hasCostume(p);
+        if (!on && exists(p) && kOutfit2[0].alt)
+            on = zooWearExtra(p, kOutfit2[0].item, kOutfit2[0].alt, gen, wFirst) && hasCostume(p);
+        if (!on && exists(p) && gen != 1 && kOutfit2[0].pack) {
+            on = zooWearExtra(p, kOutfit2[0].item, kOutfit2[0].pack, 1, 2) && hasCostume(p);
+            if (!on && exists(p) && kOutfit2[0].alt)
+                on = zooWearExtra(p, kOutfit2[0].item, kOutfit2[0].alt, 1, 2) && hasCostume(p);
+        }
+        if (on) {
+            g_zoo.entries[zooKey(p)] = std::move(e);
+            ++dressedItem;
+            if (p == me) playerOk = true;
+        } else if (exists(p) && g_suitLook >= 0 && (e.outfit || p == me) &&
+                   looks::wearFrom(p, modelKey(kFurryModel), g_suitLook, &why)) {
+            e.replacedLook = true;
+            lookPending.push_back({zooKey(p), std::move(e)});
+        } else {
+            if (why && why[0] && lastWhy.empty()) lastWhy = why;
+            if (e.outfit) --savedCount;
+            if (e.outfit && release) release(e.outfit);
+            g_zoo.skip.insert(zooKey(p));
+            ++skipped;
+        }
+        if (++step % 4 == 0) WAIT(0);
+    }
+
+    // 4. Pass 2: verify batched wearFrom peds together in a short shared wait window.
+    if (!lookPending.empty()) {
+        for (int t = 0; t < 6 && g_zoo.on; ++t) {
+            bool allIn = true;
+            for (const LookTry& lt : lookPending)
+                if (exists(lt.entry.ped) && !hasCostume(lt.entry.ped)) { allIn = false; break; }
+            if (allIn) break;
+            WAIT(50);
+        }
+        for (LookTry& lt : lookPending) {
+            if (g_zoo.on && exists(lt.entry.ped) && hasCostume(lt.entry.ped)) {
+                if (lt.entry.ped == me) playerOk = true;
+                g_zoo.entries[lt.key] = std::move(lt.entry);
+                ++dressedLook;
+            } else {
+                zooRestoreEntry(lt.entry, apply, release, false);
+                g_zoo.skip.insert(lt.key);
+                ++skipped;
+            }
+        }
+    }
+    if (dressedItem + dressedLook > 0 || (firstPass && skipped > 0)) {
+        char m[240];
+        snprintf(m, sizeof m, "chaos: Zootopia: +%d costume, +%d look (%zu active, %d skipped, you: %s%s%s)",
+                 dressedItem, dressedLook, g_zoo.entries.size(), skipped,
+                 skipMe ? "kept" : (playerOk ? "yes" : "no"),
+                 lastWhy.empty() ? "" : ", err: ", lastWhy.c_str());
+        logLine(m);
+    }
+    g_zoo.nextScan = g_now + 0.75;
+}
+void KEROSENE_CALL zooBackJob(void*) {
+    struct Done { ~Done() { g_zoo.busy = false; } } done;
+    auto todo = std::move(g_zoo.entries);
+    g_zoo.entries.clear();
+    g_zoo.skip.clear();
+    g_zoo.back = false;
+    static const VhOutfitApply apply = vhFn<VhOutfitApply>("outfitApply");
+    static const VhOutfitRelease release = vhFn<VhOutfitRelease>("outfitRelease");
+    const Ped me = self();
+    const bool protectSelf = g_morph.on || g_morph.busy || g_suit.on || g_suit.busy || g_who.on || g_whoBusy;
+    int restored = 0, gone = 0;
+    int step = 0;
+    for (auto& kv : todo) {
+        if (!exists(kv.second.ped)) ++gone;
+        else ++restored;
+        zooRestoreEntry(kv.second, apply, release, kv.second.ped == me && protectSelf);
+        if (++step % 4 == 0) WAIT(0);
+    }
+    zooDonorClear();
+    char m[128];
+    snprintf(m, sizeof m, "chaos: Zootopia: over (%d restored, %d despawned)", restored, gone);
+    logLine(m);
+}
+void zooStart() {
+    g_zoo.back = false;
+    g_zoo.on = true;
+    g_zoo.nextScan = 0;
+}
+void zooStop() {
+    g_zoo.on = false;
+    g_zoo.back = !g_zoo.entries.empty() || exists(g_zoo.donor);
+}
+void zooTick() {
+    if (g_zoo.back && !g_zoo.busy) {
+        g_zoo.busy = true;
+        if (!postJob(zooBackJob, nullptr)) g_zoo.busy = false;
+        return;
+    }
+    if (g_zoo.on && !g_zoo.busy && g_now >= g_zoo.nextScan) {
+        g_zoo.busy = true;
+        if (!postJob(zooJob, nullptr)) g_zoo.busy = false;
+    }
 }
 
 namespace fp {
@@ -5170,6 +5469,7 @@ void stopAll() {
     if (g_weatherBefore) weatherRelease();
     g_noPause = false;
     peeStop();  // Take a Piss is instant now (v0.10.22): one still waiting for its turn ends here
+    zooStop();
     luapk::runStopAll();  // v0.14.5: rains, sizes, Locked In... still on
     g_cancelling = false;
     g_recent.clear();
@@ -6425,6 +6725,7 @@ void KEROSENE_CALL onTick(void*, double dt) {
     if (!g_falling.empty()) fallTick();
     morphTick();
     suitTick();
+    zooTick();
     peeTick();
     whoTick();
     bombTick();

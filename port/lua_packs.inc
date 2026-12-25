@@ -726,6 +726,14 @@ int cScriptCam(lua_State* s) {
     g_luaScriptCam = int(luaL_optinteger(s, 1, 0));
     return 0;
 }
+int cZootopia(lua_State* s) {
+    if (lua_isboolean(s, 1)) {
+        if (lua_toboolean(s, 1)) zooStart();
+        else zooStop();
+        return pushBool(s, true);
+    }
+    return pushBool(s, zooBusy());
+}
 
 // Chaos VI's own timer (the Meta effects): chaos.setChaosSpeed(x), chaos.setEffectLength(x), chaos.setComboEffects(n)
 // (n more effects each time), chaos.noChaos(on), chaos.hideUi(on), chaos.reinvoke() (the last three again),
@@ -1330,7 +1338,7 @@ void open() {
                                    {"launchersForEveryone", cLaunchersForEveryone}, {"canGiveLaunchers", cCanGiveLaunchers},
                                    {"firstPerson", cFirstPerson}, {"canFirstPerson", cCanFirstPerson}, {"kickflip", cKickflip},
                                    {"canKickflip", cCanKickflip}, {"throw", cThrow}, {"knockOut", cKnockOut}, {"knockedOut", cKnockedOut},
-                                   {"godMode", cGodMode}, {"inCutscene", cInCutscene}, {"scriptCam", cScriptCam},
+                                   {"godMode", cGodMode}, {"inCutscene", cInCutscene}, {"scriptCam", cScriptCam}, {"zootopia", cZootopia},
                                    {"setChaosSpeed", cSetChaosSpeed}, {"setEffectLength", cSetEffectLength},
                                    {"setComboEffects", cSetComboEffects}, {"noChaos", cNoChaos}, {"hideUi", cHideUi},
                                    {"noPausing", cNoPausing}, {"cycleCamera", cCycleCamera},
