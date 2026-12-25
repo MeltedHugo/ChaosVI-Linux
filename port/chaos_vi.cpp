@@ -45,6 +45,7 @@ struct ChaosEffect {
     int weight;            // 1-10 (0: 5)
     int startsOff;         // off (weight 0) until turned on in the menu
     float duration;        // 0: use Timing setting; > 0: custom length in seconds
+    const char* metaCat;   // optional override: "certainly_deadly", "probably_deadly", "harmless", "screen"
 };
 extern "C" int cvi_audio_play_utf8(const char* path, float volume);  // audio_impl.c
 extern "C" int cvi_audio_play_wav_mem(const void* data, size_t size, float volume);
@@ -1628,6 +1629,7 @@ struct Effect {
     void (*tick)(double dt);  // every frame while running; may be null
     void (*stop)();           // when it runs out or is stopped; may be null
     float duration;           // 0: use Timing setting; > 0: fixed duration in seconds
+    int metaCat;              // index in g_metaCatNames
 };
 
 int effectIndexByName(const char* name);
@@ -4758,8 +4760,12 @@ const Effect* const kBuiltIn = nullptr;
 const int kBuiltInCount = 0;
 std::vector<Effect> kEffects(kBuiltIn, kBuiltIn + kBuiltInCount);
 int kCount = int(kEffects.size());
+constexpr const char* kUncategorizedMeta = "Uncategorized";
 std::vector<char> g_enabled;  // its weight isn't 0
+std::vector<char> g_fxOn;     // individual enable toggle in Enable / Disable Effects
 std::vector<int> g_weight;
+std::vector<std::string> g_metaCatNames;
+std::vector<char> g_metaCatOn;  // 1 = Master ON, 0 = Master OFF
 std::vector<std::string> g_catNames;
 std::vector<int> g_catWeight;
 int catIndex(const char* cat) {
@@ -4769,8 +4775,66 @@ int catIndex(const char* cat) {
     g_catWeight.push_back(5);
     return int(g_catNames.size() - 1);
 }
+std::string lowerAscii(const char* s) {
+    std::string r = s ? s : "";
+    for (char& ch : r) ch = char(tolower(static_cast<unsigned char>(ch)));
+    return r;
+}
+std::string normalizeMetaCatName(const char* raw) {
+    std::string s = raw ? raw : "";
+    while (!s.empty() && isspace(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
+    while (!s.empty() && isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
+    if (s.empty()) return kUncategorizedMeta;
+    const std::string low = lowerAscii(s.c_str());
+    if (low == "certainly_deadly" || low == "certainly deadly") return "Certainly Deadly";
+    if (low == "probably_deadly" || low == "probably deadly" || low == "probly deadly") return "Probably Deadly";
+    if (low == "difficult" || low == "hard") return "Difficult";
+    if (low == "annoying" || low == "troll") return "Annoying";
+    if (low == "harmless") return "Harmless";
+    if (low == "screen" || low == "screen_effects" || low == "screen effects") return "Screen Effects";
+    if (low == "uncategorized" || low == "none") return kUncategorizedMeta;
+    return s;
+}
+int metaCatIndex(const char* raw) {
+    const std::string name = normalizeMetaCatName(raw);
+    for (size_t k = 0; k < g_metaCatNames.size(); ++k)
+        if (g_metaCatNames[k] == name) return int(k);
+    g_metaCatNames.push_back(name);
+    g_metaCatOn.push_back(1);
+    return int(g_metaCatNames.size() - 1);
+}
+int findMetaCat(const char* name) {
+    const std::string norm = normalizeMetaCatName(name);
+    for (size_t k = 0; k < g_metaCatNames.size(); ++k)
+        if (g_metaCatNames[k] == norm) return int(k);
+    return -1;
+}
+const char* metaCatDesc(const std::string& name) {
+    if (name == "Certainly Deadly")
+        return "Effects built to kill you fast or pose near-certain lethal danger (launcher squads, tanks, OHKO, bombs, burning alive).";
+    if (name == "Probably Deadly")
+        return "High-risk effects that frequently cause deaths, explosions, heavy damage, or hostile chases, though survival is possible.";
+    if (name == "Difficult")
+        return "Effects that aren't directly lethal on their own, but handicap controls, weapons, movement, driving, or visibility.";
+    if (name == "Annoying")
+        return "Basically harmless effects that pose little to no real danger, but are plain annoying or interrupt your flow (e.g. Walk Off, Freeze Car).";
+    if (name == "Harmless")
+        return "Non-lethal chaos: funny visuals, NPC quirks, safe launches, weather, time, vehicle tweaks, and meta modifiers.";
+    if (name == "Screen Effects")
+        return "Vulkan post-processing screen shaders, camera/display distortions, and full-screen overlays.";
+    if (name == kUncategorizedMeta)
+        return "Effects that do not set a metaCategory in their .lua file. Toggle them here or add metaCategory = \"...\" in Lua.";
+    return "Custom meta-category defined by an effect pack's .lua files.";
+}
+bool isEffectEnabled(int i) {
+    if (i < 0 || i >= kCount || !g_enabled[size_t(i)]) return false;
+    if (i < int(g_fxOn.size()) && !g_fxOn[size_t(i)]) return false;
+    const int mc = kEffects[size_t(i)].metaCat;
+    if (mc >= 0 && mc < int(g_metaCatOn.size()) && !g_metaCatOn[size_t(mc)]) return false;
+    return true;
+}
 int weightOf(int i) {
-    if (i < 0 || i >= kCount || !g_enabled[size_t(i)]) return 0;
+    if (!isEffectEnabled(i)) return 0;
     return g_weight[size_t(i)] * g_catWeight[size_t(catIndex(kEffects[size_t(i)].category))];
 }
 // One of pool, each as likely as its weight; -1 if none weighs anything.
@@ -4978,7 +5042,7 @@ int packAdd(const ChaosEffect* d) {
     if (g_loadingPack != "Chaos VI") desc += " (Pack: " + g_loadingPack + ")";
     Effect e{keep(d->name), keep(desc), keep(d->category), lens[d->length], group, kThunks[size_t(n)].usable,
              kThunks[size_t(n)].start, kThunks[size_t(n)].tick, kThunks[size_t(n)].stop,
-             d->duration > 0.f ? d->duration : 0.f};
+             d->duration > 0.f ? d->duration : 0.f, metaCatIndex(d->metaCat)};
     kEffects.push_back(e);
     kCount = int(kEffects.size());
     return 1;
@@ -5195,7 +5259,7 @@ int pickRandom() {
     struct T { double t0 = perf::ms(); ~T() { perf::slow("picking an effect", nullptr, perf::ms() - t0); } } timing;
     std::vector<int> pool;
     for (int i = 0; i < kCount; ++i)
-        if (g_enabled[i] && i != g_lastIdx && !isMeta(i) && canStart(i)) pool.push_back(i);
+        if (isEffectEnabled(i) && i != g_lastIdx && !isMeta(i) && canStart(i)) pool.push_back(i);
     return pool.empty() ? -1 : weightedPick(pool);
 }
 // Re-Invoke Recent Effects: the last three (not this one) started again, those that can start now.
@@ -5204,13 +5268,13 @@ void reinvokeStart() {
     for (auto it = g_history.rbegin(); it != g_history.rend() && last.size() < 3; ++it)
         if (std::find(last.begin(), last.end(), *it) == last.end()) last.push_back(*it);
     for (int i : last)
-        if (canStart(i)) startEffect(i);
+        if (isEffectEnabled(i) && canStart(i)) startEffect(i);
 }
 // Meta timer: a random enabled meta that can start now.
 void triggerMeta() {
     std::vector<int> pool;
     for (int i = 0; i < kCount; ++i)
-        if (g_enabled[i] && isMeta(i) && canStart(i)) pool.push_back(i);
+        if (isEffectEnabled(i) && isMeta(i) && canStart(i)) pool.push_back(i);
     const int pick = pool.empty() ? -1 : weightedPick(pool);
     if (pick >= 0) startEffect(pick);
 }
@@ -5853,7 +5917,7 @@ void newVote() {
     struct T { double t0 = perf::ms(); ~T() { perf::slow("a new vote", nullptr, perf::ms() - t0); } } timing;
     std::vector<int> pool;
     for (int i = 0; i < kCount; ++i)
-        if (g_enabled[i] && i != g_lastIdx && !isMeta(i) && canStart(i)) pool.push_back(i);
+        if (isEffectEnabled(i) && i != g_lastIdx && !isMeta(i) && canStart(i)) pool.push_back(i);
     g_optCount = 0;
     while (!pool.empty() && g_optCount < 3) {  // three different ones, each as likely as its weight
         const int pick = weightedPick(pool);
@@ -6400,7 +6464,153 @@ void KEROSENE_CALL onMetaEvery(void*, int32_t v) {
 void KEROSENE_CALL onMetaSecs(void*, int32_t v) { g_metaSecs = v; }
 void KEROSENE_CALL onOverlay(void*, int32_t v) { g_overlay = v != 0; }
 void KEROSENE_CALL onEnabled(void* user, int32_t v) { g_enabled[size_t(reinterpret_cast<intptr_t>(user))] = v != 0; }
-std::vector<KeroItem> g_weightRow, g_packRow;  // each effect's weight row on Choose Effects and on Effects by Pack
+std::vector<KeroItem> g_weightRow, g_packRow, g_fxOnRow;  // each effect's rows across Choose Effects, Effects by Pack, and Meta submenus
+KeroMenu g_managePage = 0;
+std::map<std::string, KeroMenu> g_metaPageMap;  // meta-category name -> submenu page
+KeroItem g_manageMainLink = 0;
+std::vector<KeroItem> g_metaMasterItems, g_metaSubMasterItems, g_metaSubLinks, g_metaSubListHdr;
+
+std::vector<int> orderedMetaCats() {
+    static const char* const kPreferred[] = {"Certainly Deadly", "Probably Deadly", "Difficult", "Annoying", "Harmless", "Screen Effects"};
+    std::vector<int> order;
+    for (const char* name : kPreferred) {
+        const int mc = findMetaCat(name);
+        if (mc >= 0) order.push_back(mc);
+    }
+    std::vector<int> extra;
+    for (int mc = 0; mc < int(g_metaCatNames.size()); ++mc) {
+        if (g_metaCatNames[size_t(mc)] == kUncategorizedMeta) continue;
+        if (std::find(order.begin(), order.end(), mc) == order.end()) extra.push_back(mc);
+    }
+    std::stable_sort(extra.begin(), extra.end(), [](int a, int b) {
+        return lowerAscii(g_metaCatNames[size_t(a)].c_str()) < lowerAscii(g_metaCatNames[size_t(b)].c_str());
+    });
+    order.insert(order.end(), extra.begin(), extra.end());
+    const int uncat = findMetaCat(kUncategorizedMeta);
+    if (uncat >= 0) order.push_back(uncat);
+    return order;
+}
+
+void refreshManageHints() {
+    int totalPool = 0;
+    for (int i = 0; i < kCount; ++i)
+        if (weightOf(i) > 0) ++totalPool;
+    const int nMc = int(g_metaCatNames.size());
+    for (int mc = 0; mc < nMc; ++mc) {
+        int totalMc = 0, indOnMc = 0;
+        for (int i = 0; i < kCount; ++i) {
+            if (kEffects[size_t(i)].metaCat != mc) continue;
+            ++totalMc;
+            const bool indOn = i < int(g_fxOn.size()) ? g_fxOn[size_t(i)] != 0 : true;
+            if (indOn && g_enabled[size_t(i)] && g_weight[size_t(i)] > 0) ++indOnMc;
+        }
+        const bool mcOn = mc < int(g_metaCatOn.size()) && g_metaCatOn[size_t(mc)] != 0;
+        char buf[64];
+        if (mcOn) snprintf(buf, sizeof buf, "%d/%d ON", indOnMc, totalMc);
+        else snprintf(buf, sizeof buf, "OFF (%d)", totalMc);
+        if (mc < int(g_metaSubLinks.size()) && g_metaSubLinks[size_t(mc)]) menu::item_set_hint(g_metaSubLinks[size_t(mc)], buf);
+
+        if (mc < int(g_metaSubListHdr.size()) && g_metaSubListHdr[size_t(mc)]) {
+            if (mcOn) snprintf(buf, sizeof buf, "%d/%d ON", indOnMc, totalMc);
+            else snprintf(buf, sizeof buf, "Master OFF (%d paused)", totalMc);
+            menu::item_set_hint(g_metaSubListHdr[size_t(mc)], buf);
+        }
+    }
+    if (g_manageMainLink) {
+        char buf[64];
+        snprintf(buf, sizeof buf, "%d/%d ON", totalPool, kCount);
+        menu::item_set_hint(g_manageMainLink, buf);
+    }
+}
+
+void setMetaCatMaster(int mc, bool on) {
+    if (mc < 0 || mc >= int(g_metaCatNames.size())) return;
+    g_metaCatOn[size_t(mc)] = on ? 1 : 0;
+    if (mc < int(g_metaMasterItems.size()) && g_metaMasterItems[size_t(mc)])
+        menu::item_set_toggle(g_metaMasterItems[size_t(mc)], on ? 1 : 0);
+    if (mc < int(g_metaSubMasterItems.size()) && g_metaSubMasterItems[size_t(mc)])
+        menu::item_set_toggle(g_metaSubMasterItems[size_t(mc)], on ? 1 : 0);
+    refreshManageHints();
+}
+
+void setFxEnabled(size_t i, bool on) {
+    if (i >= size_t(kCount)) return;
+    if (i < g_fxOn.size()) g_fxOn[i] = on ? 1 : 0;
+    if (i < g_fxOnRow.size() && g_fxOnRow[i]) menu::item_set_toggle(g_fxOnRow[i], on ? 1 : 0);
+    if (on && i < g_weight.size() && g_weight[i] == 0) {
+        bool dead = false;
+        for (const PackFx& p : g_packFx)
+            if (p.idx == int(i)) dead = p.dead;
+        g_weight[i] = 5;
+        if (i < g_enabled.size()) g_enabled[i] = !dead;
+        if (i < g_weightRow.size() && g_weightRow[i]) menu::item_set_int(g_weightRow[i], 5);
+        if (i < g_packRow.size() && g_packRow[i]) menu::item_set_int(g_packRow[i], 5);
+    }
+}
+
+void KEROSENE_CALL onMetaMaster(void* user, int32_t v) {
+    const int mc = int(reinterpret_cast<intptr_t>(user));
+    setMetaCatMaster(mc, v != 0);
+}
+
+void KEROSENE_CALL onFxToggle(void* user, int32_t v) {
+    const size_t i = size_t(reinterpret_cast<intptr_t>(user));
+    setFxEnabled(i, v != 0);
+    refreshManageHints();
+}
+
+void KEROSENE_CALL onMetaEnableAll(void* user) {
+    const int mc = int(reinterpret_cast<intptr_t>(user));
+    if (mc < 0 || mc >= int(g_metaCatNames.size())) return;
+    setMetaCatMaster(mc, true);
+    int n = 0;
+    for (int i = 0; i < kCount; ++i)
+        if (kEffects[size_t(i)].metaCat == mc) {
+            setFxEnabled(size_t(i), true);
+            ++n;
+        }
+    refreshManageHints();
+    char m[96];
+    snprintf(m, sizeof m, "%s: all %d effects enabled", g_metaCatNames[size_t(mc)].c_str(), n);
+    notify(m);
+}
+
+void KEROSENE_CALL onMetaDisableAll(void* user) {
+    const int mc = int(reinterpret_cast<intptr_t>(user));
+    if (mc < 0 || mc >= int(g_metaCatNames.size())) return;
+    int n = 0;
+    for (int i = 0; i < kCount; ++i)
+        if (kEffects[size_t(i)].metaCat == mc) {
+            setFxEnabled(size_t(i), false);
+            ++n;
+        }
+    refreshManageHints();
+    char m[96];
+    snprintf(m, sizeof m, "%s: all %d effects disabled", g_metaCatNames[size_t(mc)].c_str(), n);
+    notify(m);
+}
+
+void KEROSENE_CALL onPresetAll(void*) {
+    for (int mc = 0; mc < int(g_metaCatNames.size()); ++mc) setMetaCatMaster(mc, true);
+    for (int i = 0; i < kCount; ++i) setFxEnabled(size_t(i), true);
+    refreshManageHints();
+    notify("Preset: all meta-categories and effects enabled");
+}
+
+void KEROSENE_CALL onPresetNoDeadly(void*) {
+    for (int mc = 0; mc < int(g_metaCatNames.size()); ++mc) {
+        const std::string& nm = g_metaCatNames[size_t(mc)];
+        setMetaCatMaster(mc, nm != "Certainly Deadly" && nm != "Probably Deadly");
+    }
+    notify("Preset: No Deadly Effects");
+}
+
+void KEROSENE_CALL onPresetHarmlessOnly(void*) {
+    for (int mc = 0; mc < int(g_metaCatNames.size()); ++mc)
+        setMetaCatMaster(mc, g_metaCatNames[size_t(mc)] == "Harmless");
+    notify("Preset: Harmless Only");
+}
+
 void KEROSENE_CALL onWeight(void* user, int32_t v) {
     const size_t i = size_t(reinterpret_cast<intptr_t>(user));
     g_weight[i] = std::max(0, std::min(10, int(v)));
@@ -6408,9 +6618,12 @@ void KEROSENE_CALL onWeight(void* user, int32_t v) {
     for (const PackFx& p : g_packFx)
         if (p.idx == int(i)) dead = p.dead;
     g_enabled[i] = g_weight[i] > 0 && !dead;
+    if (i < g_fxOn.size()) g_fxOn[i] = g_weight[i] > 0 ? 1 : 0;
+    if (i < g_fxOnRow.size() && g_fxOnRow[i]) menu::item_set_toggle(g_fxOnRow[i], g_weight[i] > 0 ? 1 : 0);
     // the same effect's row on the other page follows (item_set_int doesn't call back)
     if (i < g_weightRow.size() && g_weightRow[i]) menu::item_set_int(g_weightRow[i], g_weight[i]);
     if (i < g_packRow.size() && g_packRow[i]) menu::item_set_int(g_packRow[i], g_weight[i]);
+    refreshManageHints();
 }
 const char* packOf(int i) {
     for (const PackFx& p : g_packFx)
@@ -6430,7 +6643,10 @@ void KEROSENE_CALL onFailSafety(void*, int32_t v) { g_failSafety = v != 0; }
 void KEROSENE_CALL onSplash(void*, int32_t v) { menu::g_splashOn = v != 0; }
 void KEROSENE_CALL onVersionInfo(void*, char* out, uint32_t n);  // below kVersion
 void KEROSENE_CALL onVoteChange(void*, int32_t v) { g_voteChange = v != 0; }
-void KEROSENE_CALL onCatWeight(void* user, int32_t v) { g_catWeight[size_t(reinterpret_cast<intptr_t>(user))] = std::max(0, std::min(10, int(v))); }
+void KEROSENE_CALL onCatWeight(void* user, int32_t v) {
+    g_catWeight[size_t(reinterpret_cast<intptr_t>(user))] = std::max(0, std::min(10, int(v)));
+    refreshManageHints();
+}
 void KEROSENE_CALL onPick(void*, int32_t v) { g_pick = v; }
 void KEROSENE_CALL onTrigger(void*) { startEffect(g_pick); }
 void KEROSENE_CALL onRandom(void*) { triggerRandom(); }
@@ -6948,7 +7164,11 @@ void drawPicker() {
             const bool wait = i == g_bindWait;
             drawText(wait ? "press a key..." : hotkeyName(code).c_str(), x0 + w, y, 0.016f, wait || code ? 0x3DA5FFFF : 0xFFFFFF88, 2);
         } else {
-            drawText(running ? "running" : kEffects[i].category, x0 + w, y, 0.016f, running ? 0x3DA5FFFF : 0xFFFFFF88, 2);
+            const bool poolOff = !running && weightOf(i) == 0;
+            const std::string right = running ? std::string("running")
+                                      : poolOff ? (std::string("OFF  ") + kEffects[i].category)
+                                                : std::string(kEffects[i].category);
+            drawText(right.c_str(), x0 + w, y, 0.016f, running ? 0x3DA5FFFF : (poolOff ? 0xFFFFFF44 : 0xFFFFFF88), 2);
         }
         y += rowH;
     }
@@ -7002,6 +7222,7 @@ void setup() {
     loadPacks();
     luapk::load();  // v0.12.0: the .lua files in the same pack folders
     g_enabled.assign(size_t(kCount), 1);
+    g_fxOn.assign(size_t(kCount), 1);
     g_weight.assign(size_t(kCount), 5);
     for (int i = 0; i < kCount; ++i) catIndex(kEffects[size_t(i)].category);
     g_carRain.peds = false;
@@ -7232,6 +7453,11 @@ void setup() {
         "port", "9091", onPortText, nullptr), 1);
 
     menu::add_header(page, "Effects");
+    g_managePage = menu::menu_create("Chaos VI Enable / Disable Effects");
+    g_manageMainLink = menu::add_link_hint(page, "Enable / Disable Effects",
+        "Toggle whole meta-categories (Certainly Deadly, Probably Deadly, Difficult, Annoying, Harmless, Screen Effects, "
+        "Uncategorized, or custom pack groups) or turn individual effects on and off. Everything saves automatically to ChaosVI.ini.",
+        g_managePage, "");
     menu::add_link(page, "Choose Effects", "Weight each effect and each category: Default, more (+) or less (-) often, or Off. How "
         "often it comes up is its weight x its category's. Effect packs (mods\\ChaosVI\\effects\\<pack>) add theirs here too.", effects);
     const KeroMenu byPack = menu::menu_create("Chaos VI Effects by Pack");
@@ -7338,6 +7564,78 @@ void buildEffectRows() {
     std::vector<std::string> names;
     for (int i = 0; i < kCount; ++i) names.push_back(kEffects[size_t(i)].name);
     if (g_pickItem) menu::setOptions(g_pickItem, names);
+
+    // Enable / Disable Effects: dynamic meta-categories from Lua files (+ "Uncategorized" when omitted) + presets
+    if (g_managePage) {
+        const size_t nMc = g_metaCatNames.size();
+        const std::vector<int> order = orderedMetaCats();
+        g_metaMasterItems.assign(nMc, 0);
+        g_metaSubMasterItems.assign(nMc, 0);
+        g_metaSubLinks.assign(nMc, 0);
+        g_metaSubListHdr.assign(nMc, 0);
+        g_fxOnRow.assign(size_t(kCount), 0);
+
+        menu::add_header_note(g_managePage, "Meta-Categories (Master)", "On / Off");
+        for (int mc : order) {
+            const std::string& nm = g_metaCatNames[size_t(mc)];
+            const KeroItem mt = menu::add_toggle(g_managePage, nm.c_str(), metaCatDesc(nm), 1, onMetaMaster,
+                                                 reinterpret_cast<void*>(intptr_t(mc)));
+            g_metaMasterItems[size_t(mc)] = mt;
+            g_metaCatOn[size_t(mc)] = 1;
+            menu::item_set_saved(mt, 1);
+        }
+        menu::add_header_note(g_managePage, "Toggle Individual Effects", "Active");
+        for (int mc : order) {
+            const std::string& nm = g_metaCatNames[size_t(mc)];
+            KeroMenu& sub = g_metaPageMap[nm];
+            if (!sub) sub = menu::menu_create(("Chaos VI Meta: " + nm).c_str());
+            const std::string lbl = (nm == "Screen Effects") ? nm : (nm + " Effects");
+            const std::string dsc = "Open " + nm + " to toggle single effects on or off, or enable/disable the whole group at once.";
+            g_metaSubLinks[size_t(mc)] = menu::add_link_hint(g_managePage, lbl.c_str(), dsc.c_str(), sub, "");
+        }
+        menu::add_header(g_managePage, "Quick Presets");
+        menu::add_action(g_managePage, "Enable Everything", "Turns ON all meta-categories and every individual effect.", onPresetAll, nullptr);
+        menu::add_action(g_managePage, "No Deadly Effects", "Turns OFF Certainly Deadly and Probably Deadly; keeps other categories ON. Individual toggles stay remembered.", onPresetNoDeadly, nullptr);
+        menu::add_action(g_managePage, "Harmless Only", "Turns ON only Harmless effects and turns OFF all other meta-categories. Individual toggles stay remembered.", onPresetHarmlessOnly, nullptr);
+
+        static const char* const kTypeLabels[] = {"Instant", "Short", "Long", "Meta"};
+        for (int mc : order) {
+            const std::string& nm = g_metaCatNames[size_t(mc)];
+            const KeroMenu sub = g_metaPageMap[nm];
+            if (!sub) continue;
+            menu::add_header(sub, nm.c_str());
+            const std::string mLbl = nm + " (Master)";
+            const std::string mDsc = std::string("Master switch for this whole meta-category. Off pauses every effect below without losing your individual picks. ") + metaCatDesc(nm);
+            g_metaSubMasterItems[size_t(mc)] = menu::add_toggle(sub, mLbl.c_str(), mDsc.c_str(), g_metaCatOn[size_t(mc)] ? 1 : 0, onMetaMaster,
+                                                                reinterpret_cast<void*>(intptr_t(mc)));
+            menu::add_action(sub, "Enable All in Category", "Switches the Master ON and turns every effect below ON.", onMetaEnableAll,
+                             reinterpret_cast<void*>(intptr_t(mc)));
+            menu::add_action(sub, "Disable All in Category", "Turns every effect below OFF so you can switch back on only the ones you want.", onMetaDisableAll,
+                             reinterpret_cast<void*>(intptr_t(mc)));
+
+            std::vector<int> idxList;
+            for (int i = 0; i < kCount; ++i)
+                if (kEffects[size_t(i)].metaCat == mc) idxList.push_back(i);
+            std::stable_sort(idxList.begin(), idxList.end(), [](int a, int b) {
+                return lowerAscii(kEffects[size_t(a)].name) < lowerAscii(kEffects[size_t(b)].name);
+            });
+            char listHdr[64];
+            snprintf(listHdr, sizeof listHdr, "Effects (%d)", int(idxList.size()));
+            g_metaSubListHdr[size_t(mc)] = menu::add_header_note(sub, listHdr, "");
+            for (int i : idxList) {
+                const Effect& fx = kEffects[size_t(i)];
+                const int defOn = g_weight[size_t(i)] > 0 ? 1 : 0;
+                if (size_t(i) < g_fxOn.size()) g_fxOn[size_t(i)] = char(defOn);
+                const char* tName = (fx.len >= 0 && fx.len <= 3) ? kTypeLabels[fx.len] : "";
+                const std::string fullDesc = std::string("[") + fx.category + (tName[0] ? std::string(" | ") + tName : "") + "] " + fx.desc;
+                const KeroItem tr = menu::add_toggle(sub, fx.name, fullDesc.c_str(), defOn, onFxToggle,
+                                                     reinterpret_cast<void*>(intptr_t(i)));
+                g_fxOnRow[size_t(i)] = tr;
+                menu::item_set_saved(tr, 1);
+            }
+        }
+        refreshManageHints();
+    }
 }
 
 // Reload Effects (v0.12.6): every running effect stopped and a vote called off, then, once nothing of a pack is still
@@ -7364,19 +7662,24 @@ void reloadTick() {
         return;
     }
     g_reloadWanted = false;
+    menu::pageReset(g_effectsPage);
+    menu::pageReset(g_byPackPage);
+    menu::pageReset(g_managePage);
+    for (auto& kv : g_metaPageMap) menu::pageReset(kv.second);
     const int builtIn = kBuiltInCount;
     kEffects.resize(size_t(builtIn));
     kCount = builtIn;
     g_packFx.clear();
     g_packInfo.clear();
+    g_metaCatNames.clear();
+    g_metaCatOn.clear();
     luapk::unload();
     loadPacks();
     luapk::load();
     g_enabled.resize(size_t(kCount), 1);
+    g_fxOn.resize(size_t(kCount), 1);
     g_weight.resize(size_t(kCount), 5);
     for (int i = 0; i < kCount; ++i) catIndex(kEffects[size_t(i)].category);
-    menu::pageReset(g_effectsPage);
-    menu::pageReset(g_byPackPage);
     buildEffectRows();
     g_pick = 0;
     g_lastIdx = -1;
@@ -7490,5 +7793,9 @@ extern "C" void chaos_shutdown() {
     g_chatWanted = false;
     g_owncastWanted = false;
     g_srvWanted = false;
+    if (menu::g_dirty) {
+        menu::g_dirty = false;
+        menu::writeIni();
+    }
     onUnload();
 }
