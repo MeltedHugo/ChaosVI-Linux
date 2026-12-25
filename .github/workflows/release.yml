@@ -117,7 +117,13 @@ jobs:
           INSTALL_NOTES=$(cat <<'EOF'
           ### Install (PengVIn on Linux x86_64)
 
-          Download `chaos-vi-linux-x86_64.tar.gz` and extract it into your PengVIn mods folder:
+          **Easiest (PengVIn Launcher):** Add this repository URL in **PengVIn → Mods → Browse → Sources**:
+
+          ```text
+          https://github.com/MeltedHugo/ChaosVI-Linux
+          ```
+
+          **Manual Archive:** Download `chaos-vi-linux-x86_64.tar.gz` and extract it into your PengVIn mods folder:
 
           ```bash
           mkdir -p ~/.local/share/PengVIn/mods

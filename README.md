@@ -18,6 +18,17 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 ## Installation
 
+### PengVIn Launcher (Recommended)
+
+The easiest way to install and update **Chaos VI** is directly through the PengVIn launcher:
+
+1. Open **PengVIn → Mods → Browse → Sources**.
+2. Add this repository URL:
+   ```text
+   https://github.com/MeltedHugo/ChaosVI-Linux
+   ```
+3. Install **Chaos VI** and enable it in **Mods** (`enabled = false` by default). Settings (`ChaosVI.ini`) are stored in PengVIn's persistent mod data folder.
+
 ### Prebuilt Release
 
 Download `chaos-vi-linux-x86_64.tar.gz` from [GitHub Releases](https://github.com/MeltedHugo/ChaosVI-Linux/releases) and extract into your PengVIn mods directory:
