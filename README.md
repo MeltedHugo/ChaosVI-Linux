@@ -4,7 +4,7 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 ## Highlights
 
-- **254 Lua Chaos Effects** across 9 categories (120 in `Chaos VI`, 134 in `ChaosModV Classics`), including 26 real-time Vulkan screen shader effects.
+- **268 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 148 in `Chaos`), including 35 real-time Vulkan screen shader effects.
 - **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
 - **Streaming & Voting Ready** — supports **Twitch**, **Owncast** (public guest WebSocket or Integration token), and **TikTok** voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
 - **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
@@ -82,7 +82,7 @@ chaos.effect{
 
 ---
 
-## Effects (254)
+## Effects (268)
 
 ### Meta (11)
 
@@ -100,7 +100,7 @@ chaos.effect{
 | Re-Invoke Recent Effects (Meta) | `instant` | The last three effects happen again. |
 | What's Happening? (Meta) | `meta` | The timer bar and the effect list are replaced by just "What's Happening?". |
 
-### Peds (35)
+### Peds (37)
 
 | Effect | Type | Description |
 | --- | --- | --- |
@@ -138,9 +138,11 @@ chaos.effect{
 | Spawn Police | `instant` | A cop or two appear right next to you, and they're after you. |
 | Surprise Passengers | `instant` | People nearby are suddenly sitting in your vehicle's free seats. |
 | Teleport All Peds To You | `instant` | Teleports nearby pedestrians right around you. |
+| There Aren't Cougars in Missions | `instant` | Spawns a hostile Florida panther right behind you that attacks immediately. |
 | Walk Off | `instant` | Everyone nearby exits their cars and walks off. |
+| Zootopia | `long` | Every human ped around you (including mission NPCs and you) puts on a fursuit without changing police behavior, then changes back when it ends. |
 
-### Player (65)
+### Player (66)
 
 | Effect | Type | Description |
 | --- | --- | --- |
@@ -209,6 +211,7 @@ chaos.effect{
 | Who Am I? | `long` | You wear a random stranger's look until it runs out: a man's as Jason, a woman's as Lucia. You're still you to the game (missions, phone, shops), and your own look comes back at the end. |
 | Wrong Way | `instant` | Spins you 180 degrees around without slowing down. |
 | Yeet | `instant` | You're thrown about 30 m into the air as a ragdoll (in a vehicle, it is). You land safely. |
+| Zoom Zoom Cam | `short` | Rapidly pulses the camera zoom in and out. |
 
 ### Props (1)
 
@@ -341,7 +344,7 @@ chaos.effect{
 | Thunderstorm | `long` | A thunderstorm rolls in. |
 | Weather Roulette | `short` | The weather goes haywire and keeps changing every few seconds. |
 
-### World (37)
+### World (48)
 
 | Effect | Type | Description |
 | --- | --- | --- |
@@ -349,20 +352,23 @@ chaos.effect{
 | "It's easier to aim", they said | `short` | 4:3 stretched resolution for maximum competitive focus. |
 | Anti-Gravity Zone | `short` | People and vehicles around you float up and hang in the air. |
 | Anti-Portrait Mode | `short` | A black vertical box blocks the center, leaving only left and right sides visible. |
+| Auto-Rotate Screen | `short` | Continuously spins the entire screen 360 degrees. |
 | BLOOOOOM | `short` | Recorded in 2008 racing game bloom. |
-| Create Large Radar Blip | `short` | Places a giant mystery blip somewhere on your radar. |
 | Creepypasta Mode | `short` | Hyper-realistic blood vignette straight from 2011. |
 | Deep Fried | `short` | Cranks contrast, saturation, and crunch to meme levels. |
 | DVD Screensaver | `short` | Hope the bouncing box hits the corner. |
 | Earthquake | `short` | The ground shakes: camera jolts, cars bounce, people stumble. |
 | Explosion Ahead | `instant` | A small explosion 15 m in front of you. |
 | Flip Screen | `short` | Everything on your screen is upside down. |
+| Folded Screen | `short` | Folds the viewport into mirrored accordion panels. |
 | FuuF | `short` | Symmetry mode: right half mirrored across the screen. |
 | Goodbye | `short` | Leaves the camera behind for 5 seconds while you walk or drive away. |
 | GTA 2 | `short` | Fixed top-down overhead camera centered on you that never rotates. |
+| Hue Shift | `short` | Continuously cycles every color hue across the screen. |
 | Hyper LSD Mode | `short` | Reality melts into high-speed rainbow waves. |
 | Lights Out | `long` | City streetlights, headlights and police light bars go dark. |
 | Literal Tunnel Vision | `short` | You can only see through a small peephole in the center. |
+| Local Co-op | `short` | Splits the view into side-by-side duplicate screens. |
 | Low Gravity | `long` | A quarter of normal gravity: huge jumps, slow falls, floaty cars. |
 | Low Res Gaming | `short` | Drops your effective resolution to chunky 90p blocks. |
 | LSD Trip | `short` | Psychedelic shifting rainbow colors. |
@@ -375,12 +381,20 @@ chaos.effect{
 | Pink | `short` | Everything turns aggressively pink. |
 | Piss Filter | `short` | 2008 racing game color grading. |
 | Portrait Mode | `short` | Ready for vertical short-form uploads. |
+| Random Waypoint | `short` | Places a random waypoint blip on your radar and map. |
 | Real VR Experience | `short` | Put on your cardboard headset. |
 | ScreercS | `short` | Symmetry mode: left half mirrored across the screen. |
+| Screen Freakout | `short` | RGB color splitting, scanline tears, and chaotic screen jitter. |
+| Shattered Screen | `short` | Cracks the screen into shifted glass shards. |
 | Shockwave | `instant` | Everything around you is blown away. |
+| Sick Cam | `short` | Tilts and sways the horizon like seasickness. |
+| Spin Cam | `short` | Continuously orbits the camera around you. |
+| Swapped Colors | `short` | Rotates and swaps the red, green, and blue color channels. |
+| Tiled Screen | `short` | Tiles the screen into a 3x3 miniature grid. |
 | Too Much Information | `short` | Floods the HUD with massive live in-game telemetry. |
 | Very Low Res Gaming | `short` | Drops your effective resolution to giant 38p blocks. |
 | Virtual Boy | `short` | 1995 migraine simulator in glorious red and black. |
+| Warped Cam | `short` | Pulses the screen between extreme fisheye and pincushion lens warp. |
 | Zero Gravity | `short` | Vehicles drift off the ground and a jump floats you away. You land safely. |
 
 ---
