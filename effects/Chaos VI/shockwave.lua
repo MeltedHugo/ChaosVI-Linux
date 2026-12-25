@@ -17,6 +17,7 @@ end
 chaos.effect{
     name = "Shockwave",
     category = "World",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "Everything around you is blown away.",
     start = function()

@@ -4,6 +4,7 @@ local tough, nextScan = {}, 0
 chaos.effect{
     name = "Invincible Peds",
     category = "Peds",
+    metaCategory = "Difficult",
     type = "long",
     desc = "Nobody around you can be hurt.",
     start = function() tough, nextScan = {}, 0 end,

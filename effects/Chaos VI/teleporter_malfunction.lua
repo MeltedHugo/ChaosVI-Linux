@@ -4,6 +4,7 @@ local nextHop = 0
 chaos.effect{
     name = "Teleporter Malfunction",
     category = "Teleport",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "You keep blinking to random spots around the area.",
     start = function() nextHop = 0 end,

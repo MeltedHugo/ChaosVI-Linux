@@ -43,6 +43,7 @@ end
 chaos.effect{
     name = "No Collision",
     category = "Player",
+    metaCategory = "Harmless",
     type = "long",
     desc = "Walk or drive straight through traffic, parked cars, people, and props.",
     start = function() touched, nextScan = {}, 0 end,

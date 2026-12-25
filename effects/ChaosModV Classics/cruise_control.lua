@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Cruise Control",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Locks your vehicle's speed at a steady 36 km/h (22 mph).",
     usable = function() return chaos.vehicle() ~= nil end,

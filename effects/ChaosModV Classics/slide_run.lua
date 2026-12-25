@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Slide Run",
     category = "Player",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Run around at normal speed without walking or running animations.",
     usable = function() return chaos.vehicle() == nil end,

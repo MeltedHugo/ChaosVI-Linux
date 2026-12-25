@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Hyper LSD Mode",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Reality melts into high-speed rainbow waves.",
     start = function() chaos.screenFx("hyper_lsd", true) end,

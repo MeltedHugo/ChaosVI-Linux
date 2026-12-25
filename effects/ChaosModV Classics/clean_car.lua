@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Clean Car",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Sparkling clean vehicle.",
     usable = function() return chaos.vehicle() ~= nil end,

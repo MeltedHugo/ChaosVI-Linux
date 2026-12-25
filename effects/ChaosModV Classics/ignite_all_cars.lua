@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Ignite All Cars",
     category = "Vehicles",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "Every vehicle around you catches fire.",
     start = function()

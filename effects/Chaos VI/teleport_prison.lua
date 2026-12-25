@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Teleport to Leonida State Prison",
     category = "Teleport",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "You're taken to Leonida State Prison.",
     start = function() ChaosVI.go(ChaosVI.placeByKey.prison) end,

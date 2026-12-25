@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Here Piggy Piggy Piggy",
     category = "Peds",
+    metaCategory = "Certainly Deadly",
     type = "instant",
     desc = "Spawns 10 hostile wild boars around you.",
     start = function()

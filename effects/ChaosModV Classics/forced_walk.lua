@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Forced Walk",
     category = "Player",
+    metaCategory = "Difficult",
     type = "long",
     desc = "No running on foot — slow stroll only.",
     usable = function() return chaos.vehicle() == nil end,

@@ -8,6 +8,7 @@ end
 chaos.effect{
     name = "Ghostly",
     category = "Player",
+    metaCategory = "Harmless",
     type = "long",
     desc = "You and your vehicle turn half see-through like a ghost.",
     start = function() lastVeh = nil end,

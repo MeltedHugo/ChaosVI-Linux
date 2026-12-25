@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Portrait Mode",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Ready for vertical short-form uploads.",
     start = function() chaos.screenFx("portrait", true) end,

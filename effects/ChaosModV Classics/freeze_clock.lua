@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Freeze Clock",
     category = "Time",
+    metaCategory = "Harmless",
     type = "long",
     desc = "The time of day freezes in place.",
     start = function() CLOCK.PAUSE_CLOCK(true, false) end,

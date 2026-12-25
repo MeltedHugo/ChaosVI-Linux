@@ -4,6 +4,7 @@ local touched, nextScan = {}, 0
 chaos.effect{
     name = "Inaccurate Peds",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Stormtrooper aim — NPCs miss almost everything and fire mostly blanks.",
     start = function() touched, nextScan = {}, 0 end,

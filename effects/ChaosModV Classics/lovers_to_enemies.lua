@@ -78,6 +78,7 @@ end
 chaos.effect{
     name = "Lovers to Enemies",
     category = "Peds",
+    metaCategory = "Certainly Deadly",
     type = "instant",
     desc = "Your partner spawns 20 m away armed with a rocket launcher and tries to kill you.",
     start = function()

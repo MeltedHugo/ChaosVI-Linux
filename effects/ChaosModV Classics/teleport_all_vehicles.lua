@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Teleport All Vehicles to You",
     category = "Vehicles",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "Pulls every nearby vehicle into a pile around you.",
     start = function()

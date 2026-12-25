@@ -11,6 +11,7 @@ end
 chaos.effect{
     name = "Pacifist",
     category = "Player",
+    metaCategory = "Probably Deadly",
     type = "long",
     desc = "Hurt anyone, or any animal, and you burn to death. Shoot all you like: just don't hit anything alive.",
     start = function() seen, nextCheck, fired, burnAt, done = {}, 0, false, 0, false end,

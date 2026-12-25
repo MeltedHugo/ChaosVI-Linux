@@ -4,6 +4,7 @@ local driverModel = "a_m_x_aa_rydemedriver_mixed_mixed_mid_00"
 chaos.effect{
     name = "Public Transport",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Spawns a bus with an AI driver and seats you as a passenger.",
     usable = function() return chaos.canTeleport() end,

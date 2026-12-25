@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Full Acceleration",
     category = "Vehicles",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "Your vehicle won't stop speeding up.",
     tick = function(dt)

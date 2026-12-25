@@ -2,6 +2,7 @@
 chaos.effect{
     name = "No Health Regen",
     category = "Player",
+    metaCategory = "Probably Deadly",
     type = "long",
     desc = "Your health stops regenerating.",
     start = function() PLAYER.SET_PLAYER_HEALTH_RECHARGE_MULTIPLIER(0, 0.0) end,

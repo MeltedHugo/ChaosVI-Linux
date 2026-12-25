@@ -4,6 +4,7 @@ local nextAt = 0
 chaos.effect{
     name = "Meteor Shower",
     category = "World",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "Explosions rain down around you (not too close).",
     start = function() nextAt = 0 end,

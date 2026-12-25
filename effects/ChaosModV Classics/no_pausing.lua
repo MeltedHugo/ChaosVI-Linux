@@ -2,6 +2,7 @@
 chaos.effect{
     name = "No Pausing",
     category = "Player",
+    metaCategory = "Difficult",
     type = "long",
     desc = "Neither the pause menu nor the map can be opened.",
     start = function() chaos.noPausing(true) end,

@@ -22,6 +22,7 @@ end
 chaos.effect{
     name = "Too Much Information",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Floods nearly the entire screen with live in-game telemetry.",
     start = function()

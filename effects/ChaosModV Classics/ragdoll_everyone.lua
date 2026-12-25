@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Ragdoll Everyone",
     category = "Peds",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "Knocks you and everyone around you flat on the ground.",
     start = function()

@@ -20,6 +20,7 @@ end
 chaos.effect{
     name = "San Andreas Car Camera",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Low trailing arcade vehicle camera.",
     usable = function()

@@ -31,6 +31,7 @@ end
 chaos.effect{
     name = "Ghost Vehicles",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Traffic turns invisible (floating passengers) and passes straight through you.",
     start = function() touched, logged = {}, false end,

@@ -2,6 +2,7 @@
 chaos.effect{
     name = "LSD Trip",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Psychedelic shifting rainbow colors.",
     start = function() chaos.screenFx("lsd_trip", true) end,

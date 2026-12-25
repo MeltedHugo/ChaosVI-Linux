@@ -4,6 +4,7 @@
 chaos.effect{
     name = "Flip Vehicle",
     category = "Vehicles",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "Your vehicle flips upside down, still going (already upside down, it's turned back over).",
     start = function()

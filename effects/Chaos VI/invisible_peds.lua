@@ -5,6 +5,7 @@ local hidden, nextScan = {}, 0
 chaos.effect{
     name = "Invisible Peds",
     category = "Peds",
+    metaCategory = "Difficult",
     type = "long",
     desc = "Everyone around you turns invisible.",
     start = function() hidden, nextScan = {}, 0 end,

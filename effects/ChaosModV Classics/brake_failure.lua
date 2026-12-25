@@ -5,6 +5,7 @@ local lastVeh, prevSpeed, overrides = nil, 0, 0
 chaos.effect{
     name = "Brake Failure",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Your vehicle's brakes stop working.",
     usable = function() return chaos.vehicle() ~= nil end,

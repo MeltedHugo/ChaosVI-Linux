@@ -4,6 +4,7 @@ local cooldown = 0
 chaos.effect{
     name = "HelixSnake Mode",
     category = "Player",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Movement inputs physically launch you in camera direction.",
     start = function() cooldown = 0 end,

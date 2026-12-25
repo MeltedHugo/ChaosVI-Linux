@@ -11,6 +11,7 @@ end
 chaos.effect{
     name = "Faulty Gas Pedal",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "long",
     desc = "Cuts engine power to 25%, caps top speed, and makes the throttle sputter.",
     usable = function() return chaos.vehicle() ~= nil end,

@@ -3,6 +3,7 @@
 chaos.effect{
     name = "Ignite Peds",
     category = "Peds",
+    metaCategory = "Difficult",
     type = "instant",
     desc = "People around you catch fire, drivers too.",
     start = function()

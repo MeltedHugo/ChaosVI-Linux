@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Pink",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Everything turns aggressively pink.",
     start = function() chaos.screenFx("pink", true) end,

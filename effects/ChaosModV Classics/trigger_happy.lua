@@ -91,6 +91,7 @@ end
 chaos.effect{
     name = "Trigger Happy",
     category = "Player",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Equips a gun (or gives you a pistol) with infinite ammo and won't let you stop firing.",
     start = function()

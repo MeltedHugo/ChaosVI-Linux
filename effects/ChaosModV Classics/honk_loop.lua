@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Stuck Horn",
     category = "Vehicles",
+    metaCategory = "Annoying",
     type = "short",
     desc = "Your vehicle's horn won't stop blaring.",
     usable = function() return chaos.vehicle() ~= nil end,

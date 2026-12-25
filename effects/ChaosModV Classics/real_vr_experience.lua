@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Real VR Experience",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Put on your cardboard headset.",
     start = function() chaos.screenFx("real_vr", true) end,

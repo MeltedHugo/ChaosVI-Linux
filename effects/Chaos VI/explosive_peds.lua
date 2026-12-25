@@ -5,6 +5,7 @@ local seen, boomed, nextCheck = {}, {}, 0
 chaos.effect{
     name = "Explosive Peds",
     category = "Peds",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "Anyone near you who gets hurt, knocked over or killed blows up.",
     start = function() seen, boomed, nextCheck = {}, {}, 0 end,

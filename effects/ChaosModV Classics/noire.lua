@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Noire",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Black and white detective film look.",
     start = function() chaos.screenFx("noire", true) end,

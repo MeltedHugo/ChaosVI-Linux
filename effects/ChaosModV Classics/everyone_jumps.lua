@@ -4,6 +4,7 @@ local nextJump = 0
 chaos.effect{
     name = "Everyone Jumps",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Everyone on foot around you keeps jumping.",
     start = function() nextJump = 0 end,

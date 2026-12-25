@@ -8,6 +8,7 @@ end
 chaos.effect{
     name = "2.5x Vehicle Power",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Your vehicle gets 2.5x engine power.",
     usable = function() return chaos.vehicle() ~= nil end,

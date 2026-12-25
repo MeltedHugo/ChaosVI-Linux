@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Drop Current Weapon",
     category = "Player",
+    metaCategory = "Difficult",
     type = "instant",
     desc = "You drop the weapon in your hands.",
     start = function()

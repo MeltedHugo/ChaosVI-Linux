@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Unlimited Ammo",
     category = "Player",
+    metaCategory = "Harmless",
     type = "long",
     desc = "Shoot endlessly without reloading.",
     start = function()

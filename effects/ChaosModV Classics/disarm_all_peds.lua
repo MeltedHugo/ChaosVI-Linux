@@ -14,6 +14,7 @@ end
 chaos.effect{
     name = "Disarm All Peds",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Every NPC around you drops their weapons and ammo.",
     start = function()

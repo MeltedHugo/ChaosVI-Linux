@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Euro Truck Simulator",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Spawns a Phantom semi-truck and puts you in the driver seat.",
     usable = function() return chaos.canTeleport() end,

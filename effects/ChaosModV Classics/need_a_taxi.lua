@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Need a Taxi?",
     category = "Vehicles",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "Spawns burning taxis around you — watch out!",
     start = function()

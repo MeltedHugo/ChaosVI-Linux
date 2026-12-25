@@ -20,6 +20,7 @@ end
 chaos.effect{
     name = "Goodbye",
     category = "World",
+    metaCategory = "Difficult",
     type = "short",
     duration = 5,
     desc = "Leaves the camera behind for 5 seconds while you walk or drive away.",

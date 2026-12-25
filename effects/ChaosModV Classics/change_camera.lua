@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Change Camera",
     category = "Player",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Switches your camera view mode.",
     start = function()

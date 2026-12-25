@@ -1,6 +1,7 @@
 chaos.effect{
     name = "Kill Engine",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "instant",
     desc = "Your engine dies.",
     start = function()

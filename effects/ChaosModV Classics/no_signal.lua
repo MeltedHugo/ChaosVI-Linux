@@ -2,6 +2,7 @@
 chaos.effect{
     name = "No Signal",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Heavy TV static noise across the whole screen.",
     start = function() chaos.screenFx("no_signal", true) end,

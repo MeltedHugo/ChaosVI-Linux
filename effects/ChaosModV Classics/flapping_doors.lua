@@ -8,6 +8,7 @@ end
 chaos.effect{
     name = "Flapping Doors",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Your vehicle's doors, hood and trunk keep flapping open and shut.",
     usable = function() return chaos.vehicle() ~= nil end,

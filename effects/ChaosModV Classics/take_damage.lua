@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Take Damage",
     category = "Player",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "Ouch — loses 33 HP.",
     start = function()

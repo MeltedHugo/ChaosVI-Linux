@@ -2,6 +2,7 @@
 chaos.effect{
     name = "LET IT RIP",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Your own vehicle spins rapidly out of control.",
     usable = function() return chaos.vehicle() ~= nil end,

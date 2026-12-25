@@ -5,6 +5,7 @@ local recent, total, nextThrow = {}, 0, 0
 chaos.effect{
     name = "Peds Go Flying",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Everyone on foot around you is knocked off their feet and sent flying, high and away from you, and anyone who comes near after.",
     start = function() recent, total, nextThrow = {}, 0, 0 end,

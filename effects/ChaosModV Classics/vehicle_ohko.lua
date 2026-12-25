@@ -4,6 +4,7 @@ local tracked, prevBody, prevEng, prevSpd = nil, nil, nil, 0
 chaos.effect{
     name = "Vehicle OHKO",
     category = "Vehicles",
+    metaCategory = "Certainly Deadly",
     type = "long",
     desc = "Your vehicle explodes on the slightest bump or damage.",
     usable = function() return chaos.vehicle() ~= nil end,

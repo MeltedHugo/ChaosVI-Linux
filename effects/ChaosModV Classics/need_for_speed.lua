@@ -5,6 +5,7 @@ local armAt, slowSince, boomed = 0, 0, nil
 chaos.effect{
     name = "Need for Speed",
     category = "Vehicles",
+    metaCategory = "Certainly Deadly",
     type = "short",
     desc = "Stay above 25 mph while driving or your vehicle blows up (4 s grace period).",
     usable = function() return chaos.vehicle() ~= nil end,

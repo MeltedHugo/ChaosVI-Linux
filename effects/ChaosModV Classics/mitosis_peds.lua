@@ -10,6 +10,7 @@ local active, splitSeen, spawned, busy, nextScan = false, {}, {}, false, 0
 chaos.effect{
     name = "Mitosis on Ped Death",
     category = "Peds",
+    metaCategory = "Probably Deadly",
     type = "long",
     desc = "Killed NPCs split into two replacements.",
     start = function() active, splitSeen, spawned, busy, nextScan = true, {}, {}, false, 0 end,

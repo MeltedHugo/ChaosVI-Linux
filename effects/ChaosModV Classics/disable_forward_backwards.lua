@@ -7,6 +7,7 @@ local controls = {
 chaos.effect{
     name = "Disable Forward/Backwards Movement",
     category = "Player",
+    metaCategory = "Difficult",
     type = "short",
     desc = "No moving forward or backward (or accelerating/braking).",
     tick = function()

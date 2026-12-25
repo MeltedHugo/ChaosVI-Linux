@@ -4,6 +4,7 @@ local touched, nextScan = {}, 0
 chaos.effect{
     name = "No Ragdolls",
     category = "Player",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Neither you nor nearby NPCs can ragdoll.",
     start = function() touched, nextScan = {}, 0 end,

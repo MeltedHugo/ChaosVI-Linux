@@ -3,6 +3,7 @@
 chaos.effect{
     name = "Yeet",
     category = "Player",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "You're thrown about 30 m into the air as a ragdoll (in a vehicle, it is). You land safely.",
     start = function()

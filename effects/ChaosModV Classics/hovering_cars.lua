@@ -4,6 +4,7 @@ local list, nextScan = {}, 0
 chaos.effect{
     name = "Hovering Cars",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Vehicles hover just above the pavement.",
     start = function() list, nextScan = {}, 0 end,

@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Literal Tunnel Vision",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "You can only see through a small peephole in the center.",
     start = function() chaos.screenFx("tunnel_vision", true) end,

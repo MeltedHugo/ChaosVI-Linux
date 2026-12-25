@@ -10,6 +10,7 @@ end
 chaos.effect{
     name = "Ignite Player",
     category = "Player",
+    metaCategory = "Certainly Deadly",
     type = "short",
     desc = "You're on fire, and it keeps burning.",
     start = function()

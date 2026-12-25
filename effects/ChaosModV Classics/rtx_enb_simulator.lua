@@ -2,6 +2,7 @@
 chaos.effect{
     name = "4K RTX Realistic ENB Simulator",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Hyper-contrasty photorealistic reshade preset.",
     start = function() chaos.screenFx("rtx_enb", true) end,

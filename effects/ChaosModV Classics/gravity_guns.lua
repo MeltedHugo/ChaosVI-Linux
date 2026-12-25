@@ -37,6 +37,7 @@ end
 chaos.effect{
     name = "Gravity Guns",
     category = "Player",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Aim to grab vehicles or people, shoot to launch them away.",
     start = function() held, heldIsPed, cooldownUntil, needReaim, lastThrown, ignoreUntil = nil, false, 0, false, nil, 0 end,

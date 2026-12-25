@@ -4,6 +4,7 @@ local nextPush = 0
 chaos.effect{
     name = "Recoil Chaos",
     category = "Player",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Every shot kicks you hard backward.",
     start = function() nextPush = 0 end,

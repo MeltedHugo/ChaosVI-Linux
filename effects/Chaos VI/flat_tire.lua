@@ -4,6 +4,7 @@ local wheels = {0, 1, 4, 5}
 chaos.effect{
     name = "Flat Tire",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "instant",
     desc = "One of your vehicle's tires blows out down to the rim.",
     start = function()

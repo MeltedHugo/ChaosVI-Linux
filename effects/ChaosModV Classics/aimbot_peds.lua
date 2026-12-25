@@ -4,6 +4,7 @@ local touched, nextScan = {}, 0
 chaos.effect{
     name = "Aimbot Peds",
     category = "Peds",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "NPCs never miss a shot.",
     start = function() touched, nextScan = {}, 0 end,

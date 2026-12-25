@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Night Vision",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Bright green night-vision goggles mode.",
     start = function() chaos.screenFx("night_vision", true) end,

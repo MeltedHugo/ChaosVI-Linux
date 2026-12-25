@@ -3,6 +3,7 @@
 chaos.effect{
     name = "Teleport Into Nearby Vehicle",
     category = "Player",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "You're put in the nearest other vehicle: at the wheel if there's room, the driver thrown out if not. In a "
         .. "vehicle already, you jump to the next one.",

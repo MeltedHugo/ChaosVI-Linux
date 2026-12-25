@@ -14,6 +14,7 @@ end
 chaos.effect{
     name = "Ignored by Everyone",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "long",
     desc = "NPCs and police act like you aren't even there.",
     start = function() setIgnore(true) end,

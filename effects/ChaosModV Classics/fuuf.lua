@@ -2,6 +2,7 @@
 chaos.effect{
     name = "FuuF",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Symmetry mode: right half mirrored across the screen.",
     start = function() chaos.screenFx("fuuf", true) end,

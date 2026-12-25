@@ -5,6 +5,7 @@ local limited, nextScan = {}, 0
 chaos.effect{
     name = "30 MPH Limit",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "long",
     desc = "No vehicle around you, yours included, goes faster than 30 mph.",
     start = function() limited, nextScan = {}, 0 end,

@@ -4,6 +4,7 @@ local nextScan, hidden = 0, {}
 chaos.effect{
     name = "Invisible Traffic",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "long",
     desc = "Other vehicles around you turn invisible.",
     start = function() nextScan, hidden = 0, {} end,

@@ -13,6 +13,7 @@ end
 chaos.effect{
     name = "Caveman Combat",
     category = "Player",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Melee weapons only — firearms are disabled.",
     start = function()

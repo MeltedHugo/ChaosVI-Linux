@@ -9,6 +9,7 @@ end
 chaos.effect{
     name = "Freeze Car",
     category = "Vehicles",
+    metaCategory = "Annoying",
     type = "short",
     duration = 5,
     desc = "Your vehicle freezes completely in place for 5 seconds.",

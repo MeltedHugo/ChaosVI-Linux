@@ -4,6 +4,7 @@ local list, touched, nextScan = {}, {}, 0
 chaos.effect{
     name = "Pinball",
     category = "Vehicles",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "Traffic cars spin violently and rocket across the road like pinballs.",
     start = function() list, touched, nextScan = {}, {}, 0 end,

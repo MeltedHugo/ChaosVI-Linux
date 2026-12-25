@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Deep Fried",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Cranks contrast, saturation, and crunch to meme levels.",
     start = function() chaos.deepFry(true, 1.0) end,

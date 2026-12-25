@@ -4,6 +4,7 @@ local prevWind, nextGust, dir = nil, 0, 0
 chaos.effect{
     name = "Extreme Wind",
     category = "Weather",
+    metaCategory = "Difficult",
     type = "long",
     desc = "Gale-force winds whip across the city and push everything sideways.",
     start = function()

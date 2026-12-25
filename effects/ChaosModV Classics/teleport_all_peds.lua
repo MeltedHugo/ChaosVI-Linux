@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Teleport All Peds To You",
     category = "Peds",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "Teleports nearby pedestrians right around you.",
     start = function()

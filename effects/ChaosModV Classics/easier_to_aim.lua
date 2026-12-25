@@ -2,6 +2,7 @@
 chaos.effect{
     name = "\"It's easier to aim\", they said",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "4:3 stretched resolution for maximum competitive focus.",
     start = function() chaos.screenFx("stretch_43", true) end,

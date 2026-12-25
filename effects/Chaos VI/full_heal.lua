@@ -1,6 +1,7 @@
 chaos.effect{
     name = "Full Heal",
     category = "Player",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Health back to full.",
     start = function()

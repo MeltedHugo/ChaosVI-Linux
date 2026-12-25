@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Invert Current Velocity",
     category = "Player",
+    metaCategory = "Difficult",
     type = "instant",
     desc = "Flips your velocity in the exact opposite direction.",
     start = function()

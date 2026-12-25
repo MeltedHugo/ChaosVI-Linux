@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Spawn Dumptruck",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Drops a giant Dump truck right in front of you.",
     start = function()

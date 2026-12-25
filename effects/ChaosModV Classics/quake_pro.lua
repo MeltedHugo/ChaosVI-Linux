@@ -45,6 +45,7 @@ end
 chaos.effect{
     name = "Quake Pro",
     category = "Player",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Wide 1.5x Quake Pro field of view.",
     usable = function()

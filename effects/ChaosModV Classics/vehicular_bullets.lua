@@ -21,6 +21,7 @@ end
 chaos.effect{
     name = "Vehicular Bullets",
     category = "Player",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "Your guns shoot vehicles instead of bullets.",
     start = function() active, busy, nextShot, spawned = true, false, 0, {} end,

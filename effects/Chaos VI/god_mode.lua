@@ -3,6 +3,7 @@
 chaos.effect{
     name = "God Mode",
     category = "Player",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Nothing hurts you for a while.",
     start = function() chaos.godMode(true) end,

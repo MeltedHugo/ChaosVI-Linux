@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Honk Boosting",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Honking your horn gives your vehicle a turbo boost.",
     usable = function() return chaos.vehicle() ~= nil end,

@@ -3,6 +3,7 @@
 chaos.effect{
     name = "2x Chaos Speed (Meta)",
     category = "Meta",
+    metaCategory = "Harmless",
     type = "meta",
     desc = "The timer to the next effect runs twice as fast.",
     start = function() chaos.setChaosSpeed(2) end,

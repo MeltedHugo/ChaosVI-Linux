@@ -2,6 +2,7 @@
 chaos.effect{
     name = "1% Chance of Death",
     category = "Player",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "Rolls a 1% chance to drop dead on the spot.",
     start = function()

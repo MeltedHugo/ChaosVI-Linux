@@ -1,6 +1,7 @@
 chaos.effect{
     name = "Doors Fall Off",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Your vehicle's doors, hood and trunk come off.",
     start = function()

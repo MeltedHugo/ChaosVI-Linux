@@ -3,6 +3,7 @@
 chaos.effect{
     name = "Take a Piss",
     category = "Player",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "You stop right where you are and take a leak. You can't move until you're done.",
     start = function() chaos.takeAPiss() end,

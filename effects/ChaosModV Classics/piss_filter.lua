@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Piss Filter",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "2008 racing game color grading.",
     start = function() chaos.screenFx("piss_filter", true) end,

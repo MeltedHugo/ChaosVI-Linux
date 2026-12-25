@@ -22,6 +22,7 @@ end
 chaos.effect{
     name = "Forced Look Behind",
     category = "Player",
+    metaCategory = "Difficult",
     type = "short",
     desc = "You can't stop looking behind you.",
     start = function() teardownCam() end,

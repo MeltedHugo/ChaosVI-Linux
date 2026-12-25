@@ -1,6 +1,7 @@
 chaos.effect{
     name = "Sideways Yeet",
     category = "Player",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "You're flung about 30 m to one side as a ragdoll (in a vehicle, it is). You land safely.",
     start = function()

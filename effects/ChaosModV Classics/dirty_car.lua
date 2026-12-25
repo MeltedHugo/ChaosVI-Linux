@@ -9,6 +9,7 @@ end
 chaos.effect{
     name = "Make Car Dirty",
     category = "Vehicles",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "Coats your vehicle in heavy mud and maximum dirt.",
     usable = function() return chaos.vehicle() ~= nil end,

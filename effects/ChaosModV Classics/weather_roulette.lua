@@ -5,6 +5,7 @@ local nextChange, idx = 0, 0
 chaos.effect{
     name = "Weather Roulette",
     category = "Weather",
+    metaCategory = "Harmless",
     type = "short",
     desc = "The weather goes haywire and keeps changing every few seconds.",
     start = function() nextChange, idx = 0, math.random(#weathers) end,

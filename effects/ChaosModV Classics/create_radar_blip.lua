@@ -9,6 +9,7 @@ end
 chaos.effect{
     name = "Create Large Radar Blip",
     category = "World",
+    metaCategory = "Annoying",
     type = "short",
     desc = "Places a giant mystery blip somewhere on your radar.",
     start = function()

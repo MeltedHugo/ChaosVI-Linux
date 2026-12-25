@@ -4,6 +4,7 @@ local nextFlap, open, touched = 0, false, {}
 chaos.effect{
     name = "Flapping Traffic Doors",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Every vehicle around you flaps its doors, hood and trunk like wings.",
     start = function() nextFlap, open, touched = 0, false, {} end,

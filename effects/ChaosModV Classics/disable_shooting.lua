@@ -16,6 +16,7 @@ local savedWeapon = nil
 chaos.effect{
     name = "Disable Shooting",
     category = "Player",
+    metaCategory = "Difficult",
     type = "long",
     desc = "Guns, melee attacks, explosives, and vehicle weapons will not fire.",
     start = function()

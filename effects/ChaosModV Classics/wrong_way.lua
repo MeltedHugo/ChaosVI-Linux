@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Wrong Way",
     category = "Player",
+    metaCategory = "Difficult",
     type = "instant",
     desc = "Spins you 180 degrees around without slowing down.",
     start = function()

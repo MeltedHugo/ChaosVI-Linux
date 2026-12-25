@@ -4,6 +4,7 @@ local lastVeh = nil
 chaos.effect{
     name = "Steer Bias (Left)",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Your vehicle pulls hard to the left.",
     usable = function() return chaos.vehicle() ~= nil end,

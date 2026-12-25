@@ -13,6 +13,7 @@ end
 chaos.effect{
     name = "Explosive Ammo",
     category = "Player",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "Your bullets explode where you aim.",
     start = function() nextBoom = 0 end,

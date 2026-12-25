@@ -40,6 +40,7 @@ end
 chaos.effect{
     name = "Predator Attack",
     category = "Peds",
+    metaCategory = "Certainly Deadly",
     type = "short",
     desc = "Aggressive panthers and bears hunt you down, then scatter or chase NPCs once over.",
     start = function()

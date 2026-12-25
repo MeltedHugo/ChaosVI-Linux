@@ -20,6 +20,7 @@ end
 chaos.effect{
     name = "GTA 2",
     category = "World",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Fixed top-down overhead camera centered on you that never rotates.",
     usable = function()

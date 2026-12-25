@@ -18,6 +18,7 @@ end
 chaos.effect{
     name = "Attach to Nearest Car",
     category = "Vehicles",
+    metaCategory = "Annoying",
     type = "short",
     desc = "Sticks you onto the roof of the nearest traffic car.",
     usable = function() return chaos.canTeleport() end,

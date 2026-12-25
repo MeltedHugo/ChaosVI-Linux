@@ -4,6 +4,7 @@ local nextChange, curScale = 0, 1.0
 chaos.effect{
     name = "Random Game Speed",
     category = "Time",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Randomly speeds up and slows down time.",
     start = function()

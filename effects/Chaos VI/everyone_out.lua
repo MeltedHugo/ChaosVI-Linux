@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Everyone Out",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Everyone in the vehicles around you gets out.",
     start = function()

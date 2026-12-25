@@ -4,6 +4,7 @@ local prevHp, cooldown = 0, 0
 chaos.effect{
     name = "Ragdoll on Damage",
     category = "Player",
+    metaCategory = "Difficult",
     type = "long",
     desc = "Any damage you take knocks you straight into ragdoll.",
     start = function()

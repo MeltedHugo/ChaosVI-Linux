@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Forced Aim",
     category = "Player",
+    metaCategory = "Difficult",
     type = "short",
     desc = "You can't stop aiming while holding a firearm.",
     tick = function()

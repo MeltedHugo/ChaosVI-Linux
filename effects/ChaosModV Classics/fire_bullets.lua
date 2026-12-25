@@ -13,6 +13,7 @@ end
 chaos.effect{
     name = "Fire Bullets",
     category = "Player",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "Your bullets ignite whatever you shoot.",
     start = function() nextFire = 0 end,

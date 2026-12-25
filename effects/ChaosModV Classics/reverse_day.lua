@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Reverse Game Clock by a Day",
     category = "Time",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Rewinds the calendar back by one in-game day.",
     start = function()

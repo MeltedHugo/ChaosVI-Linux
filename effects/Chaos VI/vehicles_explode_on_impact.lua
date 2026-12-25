@@ -7,6 +7,7 @@ local last, list, nextScan = {}, {}, 0
 chaos.effect{
     name = "Vehicles Explode on Impact",
     category = "Vehicles",
+    metaCategory = "Certainly Deadly",
     type = "short",
     desc = "Any vehicle near you that crashes blows up, yours too.",
     start = function() last, list, nextScan = {}, {}, 0 end,

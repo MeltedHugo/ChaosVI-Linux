@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Hyper Sprint",
     category = "Player",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Usain Bolt sprint speed on foot with full sprinting animation and steering.",
     usable = function() return chaos.vehicle() == nil end,

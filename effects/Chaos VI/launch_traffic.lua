@@ -5,6 +5,7 @@ local launched, nextLaunch, count = {}, 0, 0
 chaos.effect{
     name = "Launch Traffic",
     category = "Vehicles",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "Every vehicle around you is thrown high into the sky, and every one you come near after.",
     start = function() launched, nextLaunch, count = {}, 0, 0 end,

@@ -5,6 +5,7 @@ local blockControls = {"INPUT_VEH_ACCELERATE", "INPUT_VEH_BRAKE", "INPUT_VEH_MOV
 chaos.effect{
     name = "Autopilot",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "short",
     desc = "AI takes the wheel and drives wherever it wants.",
     usable = function() return chaos.vehicle() ~= nil end,

@@ -15,6 +15,7 @@ end
 chaos.effect{
     name = "Non-Solid Car",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Your vehicle passes straight through traffic, peds, and props.",
     usable = function() return chaos.vehicle() ~= nil end,

@@ -20,6 +20,7 @@ end
 chaos.effect{
     name = "Slow Bleeding",
     category = "Player",
+    metaCategory = "Probably Deadly",
     type = "long",
     desc = "You bleed heavily everywhere you go until dropping down to 1 HP.",
     start = function()

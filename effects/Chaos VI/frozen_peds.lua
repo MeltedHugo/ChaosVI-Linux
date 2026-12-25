@@ -15,6 +15,7 @@ end
 chaos.effect{
     name = "Frozen Peds",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Everyone around you is stuck where they stand, drivers and their cars too.",
     start = function() frozen, count, nextScan = {}, 0, 0 end,

@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Everyone Hates You",
     category = "Peds",
+    metaCategory = "Probably Deadly",
     type = "long",
     desc = "Everyone nearby comes at you with their fists.",
     start = function() ChaosVI.crowdStart(true) end,

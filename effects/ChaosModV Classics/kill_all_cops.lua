@@ -16,6 +16,7 @@ end
 chaos.effect{
     name = "Kill All Cops",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Every nearby police officer drops dead.",
     start = function()

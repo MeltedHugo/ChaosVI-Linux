@@ -11,6 +11,7 @@ end
 chaos.effect{
     name = "Car Godmode",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "long",
     desc = "Your vehicle becomes indestructible.",
     usable = function() return chaos.vehicle() ~= nil end,

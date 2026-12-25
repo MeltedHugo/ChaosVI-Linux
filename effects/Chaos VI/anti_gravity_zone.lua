@@ -16,6 +16,7 @@ end
 chaos.effect{
     name = "Anti-Gravity Zone",
     category = "World",
+    metaCategory = "Difficult",
     type = "short",
     desc = "People and vehicles around you float up and hang in the air.",
     start = function() floaters, count, nextScan = {}, 0, 0 end,

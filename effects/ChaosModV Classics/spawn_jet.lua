@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Spawn Jet",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Spawns a fighter jet right in front of you.",
     start = function()

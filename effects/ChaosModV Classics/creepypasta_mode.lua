@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Creepypasta Mode",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Hyper-realistic blood vignette straight from 2011.",
     start = function() chaos.screenFx("creepypasta", true) end,

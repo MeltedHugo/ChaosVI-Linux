@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Low Res Gaming",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Drops your effective resolution to chunky 90p blocks.",
     start = function() chaos.screenFx("low_res", true) end,

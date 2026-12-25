@@ -35,6 +35,7 @@ end
 chaos.effect{
     name = "Dance Party",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Everyone on foot around you (you included, cancellable by moving) starts dancing.",
     start = function() dancers, nextScan, selfDancing, selfCancelled, selfStartedAt = {}, 0, false, false, chaos.now() end,

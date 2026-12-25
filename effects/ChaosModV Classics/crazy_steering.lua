@@ -4,6 +4,7 @@ local mode, nextChange, lastVeh = 1, 0, nil
 chaos.effect{
     name = "Crazy Steering",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Steering gently pulls left/right, softens, or partially inverts.",
     usable = function() return chaos.vehicle() ~= nil end,

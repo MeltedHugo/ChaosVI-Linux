@@ -4,6 +4,7 @@ local nextHop = 0
 chaos.effect{
     name = "Jumpy Traffic",
     category = "Vehicles",
+    metaCategory = "Annoying",
     type = "short",
     desc = "Every vehicle around you, yours too, keeps hopping.",
     start = function() nextHop = 0 end,

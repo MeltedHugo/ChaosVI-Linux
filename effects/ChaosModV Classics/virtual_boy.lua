@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Virtual Boy",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "1995 migraine simulator in glorious red and black.",
     start = function() chaos.screenFx("virtual_boy", true) end,

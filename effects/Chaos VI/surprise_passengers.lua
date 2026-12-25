@@ -13,6 +13,7 @@ end
 chaos.effect{
     name = "Surprise Passengers",
     category = "Peds",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "People nearby are suddenly sitting in your vehicle's free seats.",
     start = function()

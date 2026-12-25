@@ -9,6 +9,7 @@ end
 chaos.effect{
     name = "One-Punch Peds",
     category = "Peds",
+    metaCategory = "Certainly Deadly",
     type = "short",
     desc = "NPC melee punches kill you in a single hit.",
     start = function()

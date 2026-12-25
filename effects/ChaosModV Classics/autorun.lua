@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Autorun",
     category = "Player",
+    metaCategory = "Difficult",
     type = "short",
     desc = "You never stop sprinting forward on foot.",
     usable = function() return chaos.vehicle() == nil end,

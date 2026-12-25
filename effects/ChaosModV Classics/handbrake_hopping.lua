@@ -4,6 +4,7 @@ local wasPressed, nextHop = false, 0
 chaos.effect{
     name = "Handbrake Hopping",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "short",
     desc = "Pressing handbrake makes your vehicle hop.",
     usable = function() return chaos.vehicle() ~= nil end,

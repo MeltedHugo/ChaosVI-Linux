@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Switch to Unarmed",
     category = "Player",
+    metaCategory = "Difficult",
     type = "instant",
     desc = "Puts your weapon away immediately.",
     start = function()

@@ -8,6 +8,7 @@ local function dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (
 chaos.effect{
     name = "Earthquake",
     category = "World",
+    metaCategory = "Difficult",
     type = "short",
     desc = "The ground shakes: camera jolts, cars bounce, people stumble.",
     start = function() nextCam, nextShake = 0, 0 end,

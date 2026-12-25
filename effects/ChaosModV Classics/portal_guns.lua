@@ -13,6 +13,7 @@ end
 chaos.effect{
     name = "Portal Guns",
     category = "Player",
+    metaCategory = "Probably Deadly",
     type = "short",
     desc = "Your bullets teleport you to where they hit.",
     usable = function() return chaos.canTeleport() end,

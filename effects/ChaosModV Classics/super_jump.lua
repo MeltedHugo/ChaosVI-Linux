@@ -12,6 +12,7 @@ end
 chaos.effect{
     name = "Super Jump",
     category = "Player",
+    metaCategory = "Harmless",
     type = "long",
     desc = "Jumping launches you sky-high (you land safely).",
     start = function() flying, vx, vy, vz, safeOn, prevJump = false, 0, 0, 0, false, false end,

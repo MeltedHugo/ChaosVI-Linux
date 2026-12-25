@@ -4,6 +4,7 @@ local nextPop = 0
 chaos.effect{
     name = "Pop Tires of Every Vehicle",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Every tire of every vehicle around you bursts, yours too, and keeps bursting on any that comes near.",
     start = function() nextPop = 0 end,

@@ -5,6 +5,7 @@ local spinning, nextScan = {}, 0
 chaos.effect{
     name = "Beyblade",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Every vehicle within 400 m spins like a top, boats too: parked ones and NPCs', not yours.",
     start = function() spinning, nextScan = {}, 0 end,

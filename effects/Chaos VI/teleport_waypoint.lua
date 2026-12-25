@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Teleport to Waypoint",
     category = "Teleport",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "You're taken to the waypoint on your map.",
     start = function()

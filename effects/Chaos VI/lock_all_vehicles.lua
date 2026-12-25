@@ -4,6 +4,7 @@ local locked, nextScan = {}, 0
 chaos.effect{
     name = "Lock All Vehicles",
     category = "Vehicles",
+    metaCategory = "Annoying",
     type = "long",
     desc = "Every vehicle around you is locked: no stealing.",
     start = function() locked, nextScan = {}, 0 end,

@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Stop",
     category = "Player",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Halts all velocity dead in its tracks.",
     start = function()

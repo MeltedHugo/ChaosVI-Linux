@@ -2,6 +2,7 @@
 chaos.effect{
     name = "YELLOW CAR",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Spawns a taxi and puts you in the driver seat.",
     usable = function() return chaos.canTeleport() end,

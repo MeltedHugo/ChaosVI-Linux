@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Give Random Car a Bomb",
     category = "Vehicles",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "Rigs a nearby car with a hidden bomb.",
     start = function()

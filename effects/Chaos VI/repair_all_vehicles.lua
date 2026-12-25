@@ -1,6 +1,7 @@
 chaos.effect{
     name = "Repair All Vehicles",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Every vehicle around you, yours too, is good as new.",
     start = function()

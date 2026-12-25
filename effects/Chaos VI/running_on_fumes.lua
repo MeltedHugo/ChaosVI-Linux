@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Running on Fumes",
     category = "Vehicles",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "Your vehicle's tank drops to 5%.",
     start = function()

@@ -4,6 +4,7 @@ local controls = {"INPUT_AIM", "INPUT_ACCURATE_AIM", "INPUT_VEH_AIM", "INPUT_VEH
 chaos.effect{
     name = "Disable Aiming",
     category = "Player",
+    metaCategory = "Difficult",
     type = "long",
     desc = "Hip-fire only — aiming is disabled.",
     tick = function()

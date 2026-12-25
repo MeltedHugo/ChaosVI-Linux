@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Exploding Traffic",
     category = "Vehicles",
+    metaCategory = "Certainly Deadly",
     type = "instant",
     desc = "Every vehicle around you blows up.",
     start = function()

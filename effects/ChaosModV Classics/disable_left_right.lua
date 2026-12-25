@@ -7,6 +7,7 @@ local controls = {
 chaos.effect{
     name = "Disable Left/Right Movement",
     category = "Player",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Straight ahead or bust — sideways movement and steering are disabled.",
     tick = function()

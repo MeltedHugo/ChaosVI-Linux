@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Slow Motion",
     category = "Time",
+    metaCategory = "Harmless",
     type = "short",
     desc = "The game runs at half speed.",
     tick = function() MISC.SET_TIME_SCALE(0.5) end,

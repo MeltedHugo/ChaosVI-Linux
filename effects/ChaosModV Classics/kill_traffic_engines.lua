@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Kill Traffic Engines",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Every other vehicle's engine around you dies.",
     start = function()

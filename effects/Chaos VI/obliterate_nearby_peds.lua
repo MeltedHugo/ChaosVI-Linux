@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Obliterate Nearby Peds",
     category = "Peds",
+    metaCategory = "Certainly Deadly",
     type = "instant",
     desc = "The people nearest you blow up.",
     start = function()

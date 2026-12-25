@@ -1,6 +1,7 @@
 chaos.effect{
     name = "Explosion Ahead",
     category = "World",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "A small explosion 15 m in front of you.",
     start = function()

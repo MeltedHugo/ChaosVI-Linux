@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Kill All Nearby Peds",
     category = "Peds",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Everyone nearby drops dead silently.",
     start = function()

@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Car Speedup",
     category = "Vehicles",
+    metaCategory = "Probably Deadly",
     type = "instant",
     desc = "Launches your vehicle forward at extreme speed.",
     usable = function() return chaos.vehicle() ~= nil end,

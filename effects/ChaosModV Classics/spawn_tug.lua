@@ -2,6 +2,7 @@
 chaos.effect{
     name = "Spawn Tug",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "instant",
     desc = "Spawns a tugboat on water or an Airtug on land.",
     start = function()

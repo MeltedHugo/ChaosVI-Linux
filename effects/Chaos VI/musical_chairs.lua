@@ -12,6 +12,7 @@ end
 chaos.effect{
     name = "Musical Chairs",
     category = "Vehicles",
+    metaCategory = "Annoying",
     type = "instant",
     desc = "You swap to another free seat in your vehicle.",
     usable = function()

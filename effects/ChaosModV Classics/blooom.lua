@@ -2,6 +2,7 @@
 chaos.effect{
     name = "BLOOOOOM",
     category = "World",
+    metaCategory = "Screen Effects",
     type = "short",
     desc = "Recorded in 2008 racing game bloom.",
     start = function() chaos.screenFx("blooom", true) end,

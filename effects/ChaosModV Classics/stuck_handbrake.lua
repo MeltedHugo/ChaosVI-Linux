@@ -8,6 +8,7 @@ end
 chaos.effect{
     name = "Stuck Handbrake",
     category = "Vehicles",
+    metaCategory = "Difficult",
     type = "short",
     desc = "Your vehicle's handbrake jams on once you start moving.",
     usable = function() return chaos.vehicle() ~= nil end,

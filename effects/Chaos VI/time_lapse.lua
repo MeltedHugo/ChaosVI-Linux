@@ -4,6 +4,7 @@ local minutes = 0
 chaos.effect{
     name = "Time Lapse",
     category = "Time",
+    metaCategory = "Harmless",
     type = "short",
     desc = "The clock races: a whole day in seconds.",
     start = function() minutes = 0 end,

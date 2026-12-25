@@ -1,6 +1,7 @@
 chaos.effect{
     name = "Most Wanted",
     category = "Player",
+    metaCategory = "Certainly Deadly",
     type = "instant",
     desc = "Five stars.",
     start = function()

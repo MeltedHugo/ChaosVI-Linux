@@ -5,6 +5,7 @@ local launchers = {0xFFE8A461, 0x7115D13A, 0xBC1A27DB, 0xC92DC245, 0xBCE93FE3}
 chaos.effect{
     name = "Sacrificial Circle",
     category = "Peds",
+    metaCategory = "Certainly Deadly",
     type = "instant",
     desc = "Six hostile launcher-wielding mercenaries surround you in a circle.",
     start = function()

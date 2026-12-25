@@ -10,6 +10,7 @@ end
 chaos.effect{
     name = "Traffic Magnet",
     category = "Vehicles",
+    metaCategory = "Probably Deadly",
     type = "long",
     desc = "Every driver around you tries to drive into you.",
     start = function() touched, nextTask, nextPull = {}, 0, 0 end,

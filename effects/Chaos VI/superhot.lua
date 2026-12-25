@@ -15,6 +15,7 @@ end
 chaos.effect{
     name = "Superhot",
     category = "Time",
+    metaCategory = "Harmless",
     type = "long",
     desc = "Time only moves when you move or act.",
     start = function() scale = 1.0 end,

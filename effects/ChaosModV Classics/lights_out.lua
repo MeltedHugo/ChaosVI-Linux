@@ -4,6 +4,7 @@ local nextScan, dimmed = 0, {}
 chaos.effect{
     name = "Lights Out",
     category = "World",
+    metaCategory = "Difficult",
     type = "long",
     desc = "City streetlights, headlights and police light bars go dark.",
     start = function()

@@ -4,6 +4,7 @@ local nextScan, touched = 0, {}
 chaos.effect{
     name = "Unlatched Doors",
     category = "Vehicles",
+    metaCategory = "Harmless",
     type = "long",
     desc = "All vehicle doors are unlatched and swing loose as cars turn and brake.",
     start = function() nextScan, touched = 0, {} end,

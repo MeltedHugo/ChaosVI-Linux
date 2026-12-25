@@ -6,6 +6,7 @@ local fleeing, count, nextScan = {}, 0, 0
 chaos.effect{
     name = "Everyone Flees",
     category = "Peds",
+    metaCategory = "Annoying",
     type = "short",
     desc = "Everyone runs from you, drivers too.",
     start = function() fleeing, count, nextScan = {}, 0, 0 end,
