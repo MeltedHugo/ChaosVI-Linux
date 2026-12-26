@@ -422,6 +422,6 @@ chaos.effect{
 
 ## Credits & License
 
-- **Chaos VI** originally created by **Ghostdudes**
+- **Chaos VI** originally created by **Ghostdudes** ([Chaos-VI](https://github.com/Ghostdudes/Chaos-VI))
 - Linux PengVIn port & additions by **Ember**
 - See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
