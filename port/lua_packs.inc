@@ -1013,11 +1013,11 @@ int cObjects(lua_State* s) {
     }
     std::sort(found.begin(), found.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
     if (found.size() > cap) found.resize(cap);
-    static double nextLog = 0;
-    if (g_now >= nextLog) {
-        nextLog = g_now + 5.0;
+    static bool loggedObjects = false;
+    if (!loggedObjects) {
+        loggedObjects = true;
         char m[200];
-        snprintf(m, sizeof m, "chaos: objects: %zu within %.0f m (%d with a handle in the game's list, %zu kept from rays; %d rays, %d hit an object)",
+        snprintf(m, sizeof m, "chaos: objects: %zu within %.0f m (%d in pool, %zu from rays; %d rays, %d hit)",
                  found.size(), radius, handled, g_propSeen.size(), g_propRays, g_propHits);
         logLine(m);
     }
@@ -1414,6 +1414,8 @@ void load() {
             }
             if (names.empty()) continue;
             std::sort(names.begin(), names.end(), [](const std::wstring& x, const std::wstring& y) { return lowerW(x) < lowerW(y); });
+            const int packBefore = kCount;
+            int packFiles = 0;
             for (const std::wstring& w : names) {
                 if (!L) open();
                 if (!L) {
@@ -1448,11 +1450,19 @@ void load() {
                     snprintf(m, sizeof m, "chaos: lua: %s (%d effects added before that)", lua_tostring(L, -1), kCount - had);
                     logLine(m);
                     lua_pop(L, 1);
-                } else {
-                    snprintf(m, sizeof m, "chaos: lua pack %s: %s added %d effect%s", packName.c_str(), file.c_str(), kCount - had, kCount - had == 1 ? "" : "s");
+                } else if (kCount == had && !file.empty() && file[0] != '_') {
+                    snprintf(m, sizeof m, "chaos: lua pack %s: %s added 0 effects", packName.c_str(), file.c_str());
                     logLine(m);
                 }
+                ++packFiles;
                 ++files;
+            }
+            if (packFiles > 0) {
+                char pm[200];
+                const int added = kCount - packBefore;
+                snprintf(pm, sizeof pm, "chaos: lua pack %s: %d effect%s from %d file%s", packName.c_str(),
+                         added, added == 1 ? "" : "s", packFiles, packFiles == 1 ? "" : "s");
+                logLine(pm);
             }
         }
         g_loadingPack.clear();
