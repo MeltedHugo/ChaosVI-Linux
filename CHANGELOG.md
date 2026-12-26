@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-26
+
+### Added
+- **Timestamped Logs:** Added local `[YYYY-MM-DD HH:MM:SS.mmm]` wall-clock timestamps across all Chaos VI, Vulkan shader, Lua, and bridge log lines (`chaos-vi.log`).
+
+### Changed
+- **Cleaner, Less Verbose Logging:**
+  - Replaced ~280 per-file Lua load lines on startup/reload with one concise summary line per pack (keeping all Lua errors and warning only if a non-helper script registers zero effects).
+  - Rate-limited live `perf: hitch` alerts to genuine Chaos VI CPU spikes (`>= 15 ms` own work or `> 250 ms` stall alongside `>= 5 ms` own work, max `3` per effect), raised `perf: starting/stopping` slow threshold to `20 ms`, and only log per-effect `perf:` summaries when an effect hits `>= 5 ms` tick / `>= 10 ms` frame time.
+  - Gated `safety guard: gameplay resumed after transition` on transitions that actually stopped active effects, clarified empty vote results, logged object pool stats once per session, and removed temporary/periodic debug logs from *Ghost Vehicles*, *Trigger Happy*, and *Peds Riot* / *Everyone Hates You*.
+
 ## [0.20.0] - 2026-12-25
 
 ### Added

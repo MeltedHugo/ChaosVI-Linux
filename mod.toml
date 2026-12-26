@@ -1,5 +1,5 @@
 name = "Chaos VI"
-version = "0.20.0"
+version = "0.21.0"
 author = "Ghostdudes / Ember"
 description = "Chaos VI mod with 278 Lua effects, Twitch/Owncast/TikTok voting, and OBS browser overlay. Ctrl+L toggles Chaos, Ctrl+. opens menu, Ctrl+, opens effect list."
 abi = "1.4"
