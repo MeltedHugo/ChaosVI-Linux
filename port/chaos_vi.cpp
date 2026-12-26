@@ -152,9 +152,10 @@ double ms() {
     QueryPerformanceCounter(&c);
     return double(c.QuadPart) * 1000.0 / double(f.QuadPart);
 }
-struct Stats { double since = 0, tickSum = 0, tickMax = 0, ownSum = 0, ownMax = 0, worstDt = 0, luaMax = 0; int frames = 0, hitches = 0; const char* name = ""; };
+struct Stats { double since = 0, tickSum = 0, tickMax = 0, ownSum = 0, ownMax = 0, worstDt = 0, luaMax = 0; int frames = 0, hitches = 0, hitchesLogged = 0; const char* name = ""; };
 std::map<int, Stats> g_run;  // the timed effects running now
 double g_luaMs = 0;          // this frame: Lua work that was waiting (chaos.wait, spawns, chaos.run)
+double g_lastHitchLog = -10.0;
 void begin(int idx, const char* name) {
     g_run[idx] = Stats{g_now};
     g_run[idx].name = name;
@@ -166,18 +167,23 @@ void tick(int idx, double took) {
     it->second.tickMax = std::max(it->second.tickMax, took);
 }
 void frame(double dt, double own) {
-    // v0.14.7: each hitch while a timed effect runs, with the time, so it can be lined up with what the effect logs
-    // (Peds Riot: "N of N armed"). At most 300 per effect run.
-    if (dt > 0.05 && !g_run.empty()) {
+    // Only log live hitches when Chaos VI itself actually caused a spike (or severe freeze alongside our work),
+    // rate-limited so slow frames or background loads don't flood the log.
+    const bool chaosSpike = own >= 15.0 || (dt > 0.25 && own >= 5.0);
+    if (chaosSpike && !g_run.empty() && (g_now - g_lastHitchLog) >= 3.0) {
         std::string names;
         bool log = false;
         for (auto& kv : g_run) {
-            if (kv.second.hitches < 300) log = true;
+            if (kv.second.hitchesLogged < 3) {
+                log = true;
+                ++kv.second.hitchesLogged;
+            }
             names += (names.empty() ? "" : ", ") + std::string(kv.second.name);
         }
         if (log) {
+            g_lastHitchLog = g_now;
             char m[300];
-            snprintf(m, sizeof m, "perf: hitch %.0f ms (Chaos VI's own work that frame %.2f ms; running: %s)", dt * 1000.0, own, names.c_str());
+            snprintf(m, sizeof m, "perf: hitch %.0f ms (Chaos VI %.2f ms; running: %s)", dt * 1000.0, own, names.c_str());
             logLine(m);
         }
     }
@@ -196,17 +202,18 @@ void end(int idx, const char* name) {
     auto it = g_run.find(idx);
     if (it == g_run.end()) return;
     const Stats& st = it->second;
-    const double secs = std::max(0.001, g_now - st.since);
-    char m[400];
-    snprintf(m, sizeof m, "perf: %s ran %.0f s: its tick avg %.2f ms, max %.2f ms; Chaos VI per frame avg %.2f ms, max %.2f ms "
-             "(waiting Lua work max %.2f ms); %d frames (%.0f fps), %d over 50 ms (worst %.0f ms)",
-             name, secs, st.frames ? st.tickSum / st.frames : 0.0, st.tickMax, st.frames ? st.ownSum / st.frames : 0.0, st.ownMax,
-             st.luaMax, st.frames, st.frames / secs, st.hitches, st.worstDt * 1000.0);
-    logLine(m);
+    if (st.tickMax >= 5.0 || st.ownMax >= 10.0) {
+        const double secs = std::max(0.001, g_now - st.since);
+        char m[400];
+        snprintf(m, sizeof m, "perf: %s ran %.0f s: tick avg %.2f ms (max %.2f ms), own avg %.2f ms (max %.2f ms, lua %.2f ms); %d over 50 ms (worst %.0f ms)",
+                 name, secs, st.frames ? st.tickSum / st.frames : 0.0, st.tickMax, st.frames ? st.ownSum / st.frames : 0.0,
+                 st.ownMax, st.luaMax, st.hitches, st.worstDt * 1000.0);
+        logLine(m);
+    }
     g_run.erase(it);
 }
 void slow(const char* what, const char* name, double took) {
-    if (took < 5.0) return;
+    if (took < 20.0) return;
     char m[200];
     snprintf(m, sizeof m, "perf: %s%s%s took %.1f ms", what, name ? " " : "", name ? name : "", took);
     logLine(m);
@@ -6360,8 +6367,11 @@ void voteDecide() {
     }
     wsPush("{\"request\":\"END\",\"winner\":" + std::to_string(pick - 1) + "}", 2);
     char msg[120];
-    snprintf(msg, sizeof msg, "chaos: vote %d won (%s) with %d of %d votes", pick + g_numBase, g_voteMode ? "proportional" : "majority",
-             counts[pick], total);
+    if (total > 0)
+        snprintf(msg, sizeof msg, "chaos: vote %d won (%s, %d/%d votes)", pick + g_numBase,
+                 g_voteMode ? "proportional" : "majority", counts[pick], total);
+    else
+        snprintf(msg, sizeof msg, "chaos: vote %d won (no votes; random pick)", pick + g_numBase);
     logLine(msg);
     if (pick <= g_optCount && canStart(g_options[pick - 1])) startEffect(g_options[pick - 1]);
     else triggerRandom();
@@ -6687,6 +6697,7 @@ void KEROSENE_CALL onTick(void*, double dt) {
     }
     const bool gameMenuPaused = g_gtStallSince >= 0.0 && (g_now - g_gtStallSince) >= 0.12;
     bool inTransition = false;
+    static bool g_safetyStoppedWork = false;
     if (g_failSafety) {
         const bool noPlayer = !exists(self());
         const bool faded = CAM::IS_SCREEN_FADED_OUT() || CAM::IS_SCREEN_FADING_OUT();
@@ -6700,6 +6711,7 @@ void KEROSENE_CALL onTick(void*, double dt) {
                 const bool wasPaused = g_paused;
                 const bool hadWork = !g_active.empty() || g_gravOn || g_fly.on || g_ko.on || !g_tankCrews.empty() ||
                                      g_pee.on || g_peeBody.active || g_swapBusy || g_removeBusy || g_bomb.on;
+                g_safetyStoppedWork = hadWork;
                 ++g_cleanGen;
                 g_fly.on = false;
                 safeEnd();
@@ -6725,12 +6737,16 @@ void KEROSENE_CALL onTick(void*, double dt) {
                 } else {
                     g_safetyHold = false;
                     g_safetyClearSince = -1.0;
-                    logLine("chaos: safety guard: gameplay resumed after transition");
+                    if (g_safetyStoppedWork) {
+                        g_safetyStoppedWork = false;
+                        logLine("chaos: safety guard: gameplay resumed after transition");
+                    }
                 }
             }
         }
     } else {
         g_safetyHold = false;
+        g_safetyStoppedWork = false;
         g_safetyClearSince = -1.0;
     }
     const bool holdTimers = g_paused || inTransition || gameMenuPaused;
