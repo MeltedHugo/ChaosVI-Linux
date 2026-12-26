@@ -36,9 +36,7 @@ SOFTWARE.
 
 ## ViceHook SDK (MIT)
 
-`sdk/vicehook` is ViceHook's plugin SDK, included unchanged. Its own notice is
-[`sdk/vicehook/NOTICE.md`](sdk/vicehook/NOTICE.md): `natives.h` is adapted from the NativeDB of
-ScriptHook VI, licensed CC BY 4.0.
+`sdk/vicehook/inc/` contains ViceHook's header SDK (`main.h`, `nativecaller.h`, `types.h`, and `natives.h`). `natives.h` is adapted from the NativeDB of ScriptHook VI, licensed under CC BY 4.0 (`https://creativecommons.org/licenses/by/4.0/`).
 
 ```
 MIT License
@@ -63,8 +61,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The MIT License covers ViceHook's own code. data/ and the generated
-sdk/inc/natives.h are under CC BY 4.0: see NOTICE.md.
+The MIT License covers ViceHook's own header code; `sdk/vicehook/inc/natives.h`
+remains under CC BY 4.0 from ScriptHook VI's NativeDB.
 ```
 
 ## Lua 5.4.7 (MIT)

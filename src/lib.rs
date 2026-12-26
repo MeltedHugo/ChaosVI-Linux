@@ -154,8 +154,6 @@ fn ensure_shipped_effects(mod_dir: &Path, data_dir: &Path) -> io::Result<usize> 
     let _ = fs::remove_dir_all(root.join("ChaosModV Classics"));
 
     if mod_dir.join("ChaosVI/effects/ChaosVI Originals").is_dir() {
-        let _ = fs::remove_dir_all(mod_dir.join("ChaosVI/effects/Chaos VI"));
-        let _ = fs::remove_dir_all(mod_dir.join("ChaosVI/effects/ChaosModV Classics"));
         return Ok(0);
     }
 

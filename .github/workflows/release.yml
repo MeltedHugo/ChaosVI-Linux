@@ -139,7 +139,7 @@ jobs:
             NOTES="$INSTALL_NOTES"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" chaos-vi-linux-x86_64.tar.gz chaos-vi-linux-x86_64.tar.gz.sha256 --clobber
+            gh release upload "$TAG" chaos-vi-linux-x86_64.tar.gz chaos-vi-linux-x86_64.tar.gz.sha256
           else
             gh release create "$TAG" \
               chaos-vi-linux-x86_64.tar.gz \
