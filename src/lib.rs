@@ -154,6 +154,14 @@ mod runtime {
             random_fx: u32,
         );
         fn chaos_trigger_action(slot: u32);
+        fn chaos_format_timestamp(out: *mut u8, cap: usize) -> usize;
+    }
+
+    fn log_line(host: Host, level: LogLevel, msg: &str) {
+        let mut buf = [0u8; 32];
+        let n = unsafe { chaos_format_timestamp(buf.as_mut_ptr(), buf.len()) };
+        let prefix = std::str::from_utf8(&buf[..n.min(buf.len())]).unwrap_or("");
+        host.log(level, &format!("{prefix}{msg}"));
     }
 
     unsafe extern "C" fn on_action_trigger(user: usize, _id: ActionId) {
@@ -203,7 +211,8 @@ mod runtime {
         let helper_bin = match resolve_bridge_binary(mod_dir, data_dir) {
             Ok(p) => p,
             Err(why) => {
-                host.log(
+                log_line(
+                    host,
                     LogLevel::Warn,
                     &format!("chaos-vi: failed to stage host network bridge: {why}"),
                 );
@@ -213,7 +222,8 @@ mod runtime {
         let helper_str = helper_bin.to_string_lossy().into_owned();
 
         let Ok((rx, tx)) = std::io::pipe() else {
-            host.log(
+            log_line(
+                host,
                 LogLevel::Warn,
                 "chaos-vi: failed to create bridge keepalive pipe",
             );
@@ -226,7 +236,8 @@ mod runtime {
         {
             Ok(s) => s,
             Err(why) => {
-                host.log(
+                log_line(
+                    host,
                     LogLevel::Warn,
                     &format!(
                         "chaos-vi: failed to start host network bridge ({helper_str}): {why}"
@@ -240,7 +251,8 @@ mod runtime {
         if let Ok(c_dir) = CString::new(bridge_dir.as_str()) {
             unsafe { chaos_bridge_start_game_relays(c_dir.as_ptr()) };
         }
-        host.log(
+        log_line(
+            host,
             LogLevel::Info,
             &format!(
                 "chaos-vi: host bridge started (pid={}, dir={bridge_dir})",
@@ -262,7 +274,8 @@ mod runtime {
         fn init(host: Host) -> Result<Self, String> {
             let (mod_dir, data_dir) = resolve_dirs(host);
             if let Err(why) = ensure_shipped_effects(&mod_dir, &data_dir) {
-                host.log(
+                log_line(
+                    host,
                     LogLevel::Warn,
                     &format!("chaos-vi: failed to stage shipped Lua effects: {why}"),
                 );

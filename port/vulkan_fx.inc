@@ -11,8 +11,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <dlfcn.h>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace vkfx {
@@ -1472,9 +1474,29 @@ inline std::atomic<float> g_deepFryIntensity{1.0f};
 inline std::atomic<bool> g_seenFrame{false};
 inline std::atomic<bool> g_loggedDispatch{false};
 
+inline size_t formatTimestamp(char* out, size_t cap) {
+    if (!out || cap == 0) return 0;
+    const auto now = std::chrono::system_clock::now();
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
+    const std::time_t sec = std::chrono::system_clock::to_time_t(now);
+    std::tm tm{};
+    localtime_r(&sec, &tm);
+    const int n = std::snprintf(out, cap, "[%04d-%02d-%02d %02d:%02d:%02d.%03d] ",
+                                tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+                                tm.tm_hour, tm.tm_min, tm.tm_sec, static_cast<int>(ms.count()));
+    return n > 0 ? std::min(static_cast<size_t>(n), cap - 1) : 0;
+}
+
 inline void logMsg(const pengvin_host_api_t* host, pengvin_log_level_t lvl, const char* msg) {
     if (host && host->log && msg) {
-        host->log(host->ctx, lvl, pengvin_utf8_t{reinterpret_cast<const uint8_t*>(msg), std::strlen(msg)});
+        char ts[32];
+        const size_t tlen = formatTimestamp(ts, sizeof(ts));
+        const size_t mlen = std::strlen(msg);
+        std::string line;
+        line.reserve(tlen + mlen);
+        line.append(ts, tlen);
+        line.append(msg, mlen);
+        host->log(host->ctx, lvl, pengvin_utf8_t{reinterpret_cast<const uint8_t*>(line.data()), line.size()});
     }
 }
 

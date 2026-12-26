@@ -2403,11 +2403,13 @@ VH_API void showNotification(const char* utf8) {
     }
 }
 
+extern "C" size_t chaos_format_timestamp(char* out, size_t cap) {
+    return vkfx::formatTimestamp(out, cap);
+}
+
 VH_API void logLine(const char* utf8) {
     const auto* h = g_host.load(std::memory_order_acquire);
-    if (h && h->log && utf8) {
-        h->log(h->ctx, PENGVIN_LOG_INFO, strToUtf8(utf8));
-    }
+    vkfx::logMsg(h, PENGVIN_LOG_INFO, utf8);
 }
 
 namespace {
