@@ -110,6 +110,7 @@ fn main() {
     println!("cargo::rerun-if-changed=port");
     println!("cargo::rerun-if-changed=data");
     println!("cargo::rerun-if-changed=effects");
+    println!("cargo::rerun-if-changed=Cargo.toml");
     for var in ["CC", "CXX", "CFLAGS", "CXXFLAGS"] {
         println!("cargo::rerun-if-env-changed={var}");
     }
@@ -153,7 +154,10 @@ fn main() {
         .compile_intermediates();
 
     // 6. Compile native PengVIn ABI v1 ViceHook host bridge and bundle everything.
+    let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.21.0".to_owned());
+    let ver_define = format!("\"{pkg_version}\"");
     cpp_build(&root, "c++20")
+        .define("CHAOS_VI_VERSION", ver_define.as_str())
         .file(root.join("port/vh_host.cpp"))
         .file(root.join("port/bridge_game.cpp"))
         .objects(lua_objs)

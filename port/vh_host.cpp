@@ -1247,9 +1247,13 @@ std::vector<void (*)()> g_unloadHandlers;
 
 // ---- PengVIn embedded metadata section ------------------------------------
 
+#ifndef CHAOS_VI_VERSION
+#define CHAOS_VI_VERSION "0.21.0"
+#endif
+
 constexpr char kJson[] =
-    "{\"name\":\"ViceHook\",\"author\":\"ViceHook\",\"version\":\"0.28.1\","
-    "\"description\":\"ViceMenu trainer and Lua 5.4 mod host with entity spawning, teleports, vehicle tools, and prop editor. F4 opens the menu.\"}";
+    "{\"name\":\"Chaos VI\",\"author\":\"Ghostdudes / Ember\",\"version\":\"" CHAOS_VI_VERSION "\","
+    "\"description\":\"Chaos VI mod with 278 Lua effects, Twitch/Owncast voting, and OBS browser overlay. Ctrl+L toggles Chaos, Ctrl+. opens menu, Ctrl+, opens effect list.\"}";
 struct Metadata {
     char bytes[sizeof kJson - 1];
 };
