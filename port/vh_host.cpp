@@ -1252,7 +1252,7 @@ std::vector<void (*)()> g_unloadHandlers;
 // ---- PengVIn embedded metadata section ------------------------------------
 
 #ifndef CHAOS_VI_VERSION
-#define CHAOS_VI_VERSION "0.21.0"
+#define CHAOS_VI_VERSION "0.22.0"
 #endif
 
 constexpr char kJson[] =

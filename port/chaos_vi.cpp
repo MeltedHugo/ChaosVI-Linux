@@ -7389,7 +7389,7 @@ std::vector<std::string> g_cats, g_packNames;  // the categories and packs, in t
 void buildEffectRows();
 void KEROSENE_CALL onReloadEffects(void*);
 #ifndef CHAOS_VI_VERSION
-#define CHAOS_VI_VERSION "0.21.0"
+#define CHAOS_VI_VERSION "0.22.0"
 #endif
 constexpr const char* kVersion = CHAOS_VI_VERSION;  // synced from Cargo.toml via build.rs so update check & UI stay current
 #include "workshop.inc"  // v0.13.6: browsing and installing packs from the Chaos VI Workshop
