@@ -8,6 +8,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Mod Icon & README Banner:** Added a `40×40` pixel-art [icon.png](icon.png) for the PengVIn Mods list and [icon-lg.png](icon-lg.png) banner at the top of `README.md`, and updated `install.sh` and `.github/workflows/release.yml` to sync/package both icons (plus `README.md` in `install.sh`).
+- **Vulkan Shader Source:** Shipped `port/screen_fx.comp` GLSL source alongside the compiled pre-upscale post-process SPIR-V shader.
+
+### Security
+- **Locked Down Host Network Bridge & Proxy (`chaos-vi-bridge`, `port/bridge_game.cpp`, `src/lib.rs`):**
+  - Removed the unauthenticated `127.0.0.1` TCP `CONNECT` proxy inside the isolated title network namespace; allowlisted HTTPS requests now connect directly over `$DIR/proxy.sock` via libcurl's `CURLOPT_OPENSOCKETFUNCTION`.
+  - Restricted bridge `CONNECT` targets to an explicit allowlist (`api.github.com:443`, `raw.githubusercontent.com:443`, and the user-configured Owncast host/port), blocking private/loopback IP ranges unless explicitly configured for Owncast.
+  - Added connect/idle timeouts and per-service/total connection limits, started `chaos-vi-bridge` and individual relays (`vkcapture`, Twitch, fallback HTTP overlay, allowlisted proxy) strictly on demand, and replaced `/tmp/pengvin-chaos-bridge` fallback with a unique `0700` directory verified for ownership.
+  - Adopted PengVIn ABI 1.6 `host.http` and `host.net.listen_host_loopback` when available, falling back to `chaos-vi-bridge` only on older runtimes.
+- **Lua Bytecode Sandbox Hardening (`port/lua_packs.inc`):** Disabled global `load()` and `string.dump()` so Workshop Lua packs cannot load or execute binary Lua 5.4 bytecode.
+- **Local Overlay HTTP Server Hardening (`port/chaos_vi.cpp`):** Added a `5 s` header/idle read timeout for non-WebSocket connections, sliced header parsing strictly at `\r\n\r\n`, and validated HTTP `Host` and WebSocket `Origin` headers to localhost / local file origins.
+- **Config File & libcurl Hardening (`port/menu.inc`, `port/owncast.inc`, `port/workshop.inc`):** Created `ChaosVI.ini` atomically with mode `0600` (`O_NOFOLLOW | O_EXCL`) to protect Owncast access tokens, and restricted `CURLOPT_PROTOCOLS_STR`, `CURLOPT_REDIR_PROTOCOLS_STR`, and `CURLOPT_MAXREDIRS` in libcurl requests.
+
+### Changed
+- **Removed TikTok Voting:** Removed all TikTok voting support, menu settings, notices, and catalog/README references.
+- **Documentation, Packaging & Notices (`README.md`, `THIRD_PARTY_NOTICES.md`, `src/lib.rs`, `.github/workflows/release.yml`):**
+  - Linked upstream `Ghostdudes/Chaos-VI` in `README.md`, updated custom Lua effect pack instructions to point to PengVIn's persistent `data_dir` (`~/.local/share/PengVIn/mods/.pengvin/data/chaos-vi/ChaosVI/effects/<Pack>/`), and fixed `THIRD_PARTY_NOTICES.md` ViceHook attribution.
+  - Stopped modifying `mod_dir` at runtime when staging Lua effects (using `data_dir` only), and removed `--clobber` from `.github/workflows/release.yml` so tagged release assets stay immutable.
+- **Automated Version & Metadata Sync (`build.rs`, `port/chaos_vi.cpp`, `port/vh_host.cpp`, `port/workshop.inc`, `AGENTS.md`):** Propagated `Cargo.toml` version at compile time into `CHAOS_VI_VERSION` / `kVersion` and embedded `.pengvin.mod` ELF metadata (`Chaos VI`), pointed the update checker to `MeltedHugo/ChaosVI-Linux`, and documented the release checklist in `AGENTS.md`.
+
+### Fixed
+- **OBS Overlay Startup Race & Custom Port Support (`port/chaos_vi.cpp`, `src/lib.rs`):**
+  - Fixed a startup race where `syncBridgeConfig()` had `chaos-vi-bridge` pre-bind host `127.0.0.1:<port>` before `srvLoop()` called `host_net.listen_host_loopback`, causing `-EADDRINUSE` and making the OBS overlay unreachable; the bridge HTTP relay now starts only if `host_net` returns `-ENOSYS` and title-side bind succeeds (with state-change logging).
+  - Strictly validated custom overlay ports (`1024–65535`) and supported forwarding any valid port rather than only `9091–9093`.
+- **1024-FD `select()` / `FD_SET()` Overflow (`port/chaos_vi.cpp`, `port/owncast.inc`, `port/win_compat.h`):** Replaced `select()` / `FD_SET()` calls in Twitch IRC, Owncast, and the overlay HTTP server with `poll()` to prevent crashes when open descriptors reach `>= 1024`.
+- **Thread, FFI & Socket Hygiene (`port/vh_host.cpp`, `port/bridge_game.cpp`, `port/chaos_vi.cpp`, `port/chaos_vi_bridge.c`, `port/workshop.inc`, `port/owncast.inc`):** Wrapped C++ `extern "C"` entrypoints in `try`/`catch`, joined worker threads cleanly on shutdown, initialized `curl_global_init()` once via `std::call_once`, closed pipes/fds on `pthread_create` failure, and bounds-checked `sun_path` formatting.
+- **Vulkan Pre-Upscale Descriptor Safety (`port/vulkan_fx.inc`):** Ring-buffered pre-upscale `VkDescriptorSet` updates across resize/reallocation so active GPU frames never race on overwritten descriptor sets.
+- **`mod.toml` Duplicate Key:** Removed the duplicate `description` entry left over from the TikTok removal edit.
+
 ## [0.21.0] - 2026-12-26
 
 ### Added
