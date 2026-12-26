@@ -5793,20 +5793,16 @@ void chatSession() {
         connect(t, a->ai_addr, int(a->ai_addrlen));
         bool ok = false;
         for (int i = 0; i < 40 && keepGoing(); ++i) {  // up to 10 s, a quarter second at a time
-            fd_set w, e;
-            FD_ZERO(&w);
-            FD_ZERO(&e);
-            FD_SET(t, &w);
-            FD_SET(t, &e);
-            timeval tv{0, 250000};
-            const int r = select(t + 1, nullptr, &w, &e, &tv);
+            pollfd pfd{t, POLLOUT, 0};
+            const int r = poll(&pfd, 1, 250);
             if (r > 0) {
                 int soErr = 0;
                 socklen_t soLen = sizeof soErr;
-                ok = FD_ISSET(t, &w) != 0 && getsockopt(t, SOL_SOCKET, SO_ERROR, &soErr, &soLen) == 0 && soErr == 0;
+                ok = (pfd.revents & POLLOUT) != 0 && !(pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) &&
+                     getsockopt(t, SOL_SOCKET, SO_ERROR, &soErr, &soLen) == 0 && soErr == 0;
                 break;
             }
-            if (r < 0) break;
+            if (r < 0 && errno != EINTR) break;
         }
         if (ok) {
             nb = 0;
@@ -5828,12 +5824,12 @@ void chatSession() {
     std::string buf;
     char tmp[4096];
     while (fine && keepGoing()) {
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(s, &r);
-        timeval tv{0, 250000};
-        const int n = select(s + 1, &r, nullptr, nullptr, &tv);
-        if (n < 0) break;
+        pollfd pfd{s, POLLIN, 0};
+        const int n = poll(&pfd, 1, 250);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
         if (n == 0) continue;
         const int k = recv(s, tmp, sizeof tmp, 0);
         if (k <= 0) break;
@@ -6247,37 +6243,22 @@ void srvLoop() {
                 continue;
             }
         }
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(ls, &r);
-        int maxfd = ls;
+        std::vector<pollfd> pfds;
+        pfds.reserve(1 + conns.size());
+        pfds.push_back(pollfd{ls, POLLIN, 0});
         for (const Conn& c : conns) {
-            FD_SET(c.s, &r);
-            if (c.s > maxfd) maxfd = c.s;
+            pfds.push_back(pollfd{c.s, POLLIN, 0});
         }
-        timeval tv{0, 100000};
-        if (select(maxfd + 1, &r, nullptr, nullptr, &tv) < 0) {
+        const int pr = poll(pfds.data(), nfds_t(pfds.size()), 100);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
             closeAll();
             continue;
-        }
-        if (FD_ISSET(ls, &r)) {
-            const SOCKET s = accept(ls, nullptr, nullptr);
-            if (s != INVALID_SOCKET) {
-                u_long blocking = 0;
-                ioctlsocket(s, FIONBIO, &blocking);
-                if (conns.size() >= 16) {
-                    closesocket(s);
-                } else {
-                    timeval sndTv{0, 500000};  // a stalled overlay can't hold the server up for long
-                    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &sndTv, sizeof sndTv);
-                    conns.push_back({s, false, {}});
-                }
-            }
         }
         for (size_t i = 0; i < conns.size();) {
             Conn& c = conns[i];
             bool keep = true;
-            if (FD_ISSET(c.s, &r)) {
+            if (pfds[1 + i].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL)) {
                 char buf[2048];
                 const int k = recv(c.s, buf, sizeof buf, 0);
                 if (k <= 0) keep = false;
@@ -6292,8 +6273,24 @@ void srvLoop() {
                 closesocket(c.s);
                 conns[i] = conns.back();
                 conns.pop_back();
+                pfds[1 + i] = pfds.back();
+                pfds.pop_back();
             } else {
                 ++i;
+            }
+        }
+        if (pfds[0].revents & POLLIN) {
+            const SOCKET s = accept(ls, nullptr, nullptr);
+            if (s != INVALID_SOCKET) {
+                u_long blocking = 0;
+                ioctlsocket(s, FIONBIO, &blocking);
+                if (conns.size() >= 16) {
+                    closesocket(s);
+                } else {
+                    timeval sndTv{0, 500000};  // a stalled overlay can't hold the server up for long
+                    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &sndTv, sizeof sndTv);
+                    conns.push_back({s, false, {}});
+                }
             }
         }
         std::vector<std::string> out;

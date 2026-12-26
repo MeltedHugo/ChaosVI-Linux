@@ -132,11 +132,8 @@ bool ocCurlWaitSock(CURL* curl, bool waitWrite) {
         Sleep(50);
         return true;
     }
-    fd_set fds;
-    FD_ZERO(&fds);
-    FD_SET(sock, &fds);
-    timeval tv{0, 250000};
-    const int r = select(int(sock) + 1, waitWrite ? nullptr : &fds, waitWrite ? &fds : nullptr, nullptr, &tv);
+    pollfd pfd{int(sock), short(waitWrite ? POLLOUT : POLLIN), 0};
+    const int r = poll(&pfd, 1, 250);
     return r >= 0 || errno == EINTR;
 }
 
