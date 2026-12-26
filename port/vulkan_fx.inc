@@ -284,7 +284,8 @@ static_assert(sizeof(VkWriteDescriptorSet) == 64);
 static_assert(sizeof(VkMemoryRequirements) == 24);
 static_assert(sizeof(VkPhysicalDeviceMemoryProperties) == 520);
 
-// Precompiled SPIR-V (glslc --target-env=vulkan1.0 -O) of Chaos VI screen shader suite:
+// Precompiled SPIR-V (glslc --target-env=vulkan1.0 -O port/screen_fx.comp) of Chaos VI screen shader suite:
+//   Source: port/screen_fx.comp
 //   local_size(16, 16, 1), set=0 binding=0 readonly rgba16f uSrc, binding=1 writeonly rgba16f uDst
 //   push_constant struct { ivec2 size; float intensity; float time; uint flags; uint colorMode; }
 static constexpr uint32_t kDeepFrySpv[] = {
@@ -1376,11 +1377,14 @@ struct ScratchPair {
     VkImage dstImg = 0;
     VkDeviceMemory dstMem = 0;
     VkImageView dstView = 0;
+    VkDescriptorSet ds = 0;
     uint32_t width = 0;
     uint32_t height = 0;
     bool initialized = false;
     int retireFrames = 0;
 };
+
+static constexpr uint32_t kDsRingSize = 8;
 
 using PFN_vkGetPhysicalDeviceMemoryProperties = void (*)(uintptr_t, VkPhysicalDeviceMemoryProperties*);
 using PFN_vkGetImageMemoryRequirements = void (*)(uintptr_t, VkImage, VkMemoryRequirements*);
@@ -1462,7 +1466,8 @@ struct State {
     VkPipelineLayout pipeLayout = 0;
     VkPipeline pipeline = 0;
     VkDescriptorPool dsPool = 0;
-    VkDescriptorSet ds = 0;
+    VkDescriptorSet dsRing[kDsRingSize]{};
+    uint32_t dsIndex = 0;
     ScratchPair active{};
     std::vector<ScratchPair> retired;
 };
@@ -1542,7 +1547,8 @@ inline void destroyDeviceResources(State& s, bool waitIdle) {
     if (s.pipeLayout && s.destroyPipeLayout) s.destroyPipeLayout(s.device, s.pipeLayout, nullptr);
     if (s.dsLayout && s.destroyDsLayout) s.destroyDsLayout(s.device, s.dsLayout, nullptr);
     s.dsPool = 0;
-    s.ds = 0;
+    for (auto& d : s.dsRing) d = 0;
+    s.dsIndex = 0;
     s.pipeline = 0;
     s.pipeLayout = 0;
     s.dsLayout = 0;
@@ -1687,10 +1693,10 @@ inline bool initPipeline(State& s, const pengvin_pre_upscale_frame_t* f, const p
         return false;
     }
 
-    VkDescriptorPoolSize poolSz{kDescriptorTypeStorageImage, 2};
+    VkDescriptorPoolSize poolSz{kDescriptorTypeStorageImage, 2 * kDsRingSize};
     VkDescriptorPoolCreateInfo dpci{};
     dpci.sType = kStypeDescriptorPoolCreateInfo;
-    dpci.maxSets = 1;
+    dpci.maxSets = kDsRingSize;
     dpci.poolSizeCount = 1;
     dpci.pPoolSizes = &poolSz;
     if (s.createDsPool(s.device, &dpci, nullptr, &s.dsPool) != kVkSuccess) {
@@ -1698,15 +1704,18 @@ inline bool initPipeline(State& s, const pengvin_pre_upscale_frame_t* f, const p
         return false;
     }
 
+    VkDescriptorSetLayout layouts[kDsRingSize]{};
+    for (uint32_t i = 0; i < kDsRingSize; ++i) layouts[i] = s.dsLayout;
     VkDescriptorSetAllocateInfo dsai{};
     dsai.sType = kStypeDescriptorSetAllocateInfo;
     dsai.descriptorPool = s.dsPool;
-    dsai.descriptorSetCount = 1;
-    dsai.pSetLayouts = &s.dsLayout;
-    if (s.allocDs(s.device, &dsai, &s.ds) != kVkSuccess || !s.ds) {
+    dsai.descriptorSetCount = kDsRingSize;
+    dsai.pSetLayouts = layouts;
+    if (s.allocDs(s.device, &dsai, s.dsRing) != kVkSuccess || !s.dsRing[0]) {
         logMsg(host, PENGVIN_LOG_WARN, "chaos: vkfx: vkAllocateDescriptorSets failed");
         return false;
     }
+    s.dsIndex = 0;
     return true;
 }
 
@@ -1717,6 +1726,12 @@ inline bool ensureScratch(State& s, uint32_t w, uint32_t h, const pengvin_host_a
         s.active.retireFrames = 6;
         s.retired.push_back(s.active);
         s.active = ScratchPair{};
+    }
+
+    if (s.retired.size() >= kDsRingSize) {
+        if (s.deviceWaitIdle) s.deviceWaitIdle(s.device);
+        for (auto& r : s.retired) destroyScratch(s, r);
+        s.retired.clear();
     }
 
     VkPhysicalDeviceMemoryProperties memProps{};
@@ -1732,6 +1747,9 @@ inline bool ensureScratch(State& s, uint32_t w, uint32_t h, const pengvin_host_a
         return false;
     }
 
+    next.ds = s.dsRing[s.dsIndex];
+    s.dsIndex = (s.dsIndex + 1u) % kDsRingSize;
+
     VkDescriptorImageInfo imgs[2]{};
     imgs[0] = {0, next.srcView, kLayoutGeneral, 0};
     imgs[1] = {0, next.dstView, kLayoutGeneral, 0};
@@ -1739,7 +1757,7 @@ inline bool ensureScratch(State& s, uint32_t w, uint32_t h, const pengvin_host_a
     VkWriteDescriptorSet writes[2]{};
     for (uint32_t i = 0; i < 2; ++i) {
         writes[i].sType = kStypeWriteDescriptorSet;
-        writes[i].dstSet = s.ds;
+        writes[i].dstSet = next.ds;
         writes[i].dstBinding = i;
         writes[i].descriptorCount = 1;
         writes[i].descriptorType = kDescriptorTypeStorageImage;
@@ -1857,7 +1875,7 @@ inline void onPreUpscale(uintptr_t user, const pengvin_pre_upscale_frame_t* fram
 
     // 4. Dispatch Deep Fried compute shader
     g_vk.cmdBindPipeline(frame->cmd, kPipelineBindPointCompute, g_vk.pipeline);
-    g_vk.cmdBindDs(frame->cmd, kPipelineBindPointCompute, g_vk.pipeLayout, 0, 1, &g_vk.ds, 0, nullptr);
+    g_vk.cmdBindDs(frame->cmd, kPipelineBindPointCompute, g_vk.pipeLayout, 0, 1, &g_vk.active.ds, 0, nullptr);
 
     static const auto t0 = std::chrono::steady_clock::now();
     const float sec = std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count();
