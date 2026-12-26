@@ -41,7 +41,6 @@ local function riotPool()
     for _, extra in ipairs({0x7115D13A, 0x9A605B86, 0x1FEF3CBD}) do
         if not seen[extra] then pool[#pool + 1] = extra end
     end
-    chaos.log("Peds Riot weapons: " .. #pool)
     return pool
 end
 
@@ -77,7 +76,6 @@ local function armSome()
         end
         if c.gen == gen then
             c.armBusy = false
-            if given > 0 then chaos.log("Peds Riot: " .. given .. " of " .. tried .. " armed") end
         end
     end)
 end
@@ -129,15 +127,6 @@ function ChaosVI.crowdTick()
         if t.up then t.at = chaos.coords(t.p) end
     end
     local mine = chaos.coords()
-    if c.ticks % 5 == 0 then  -- how big the fight is, every 5 s (for the timings in ViceHook.log)
-        local up, fighting, armed = 0, 0, 0
-        for _, t in ipairs(c.turned) do
-            if t.up then up = up + 1 end
-            if t.fighter and t.up then fighting = fighting + 1 end
-            if c.armed[t.key] then armed = armed + 1 end
-        end
-        chaos.log((all and "Everyone Hates You" or "Peds Riot") .. ": " .. #c.turned .. " people, " .. up .. " up, " .. fighting .. " fighting, " .. armed .. " armed")
-    end
     if not all then
         -- every 3 s, anyone not armed yet goes back in the queue (3 tries in all); anyone armed is never queued again
         if chaos.now() >= c.nextArmCheck and not c.armBusy and #c.queue == 0 then

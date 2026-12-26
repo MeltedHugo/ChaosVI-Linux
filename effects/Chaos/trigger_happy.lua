@@ -1,6 +1,6 @@
 -- Strictly draws/equips a real firearm (or gives a pistol if you have none), enables bottomless clips, and keeps firing.
 local preferredPistols = {0x7F0243FE, 0xBA5C92A6, 0xC79AFBE5, 0x3AE85D33, 0x79ED8F18, 0x8FC7EF8A, 0xB6617F6E}
-local active, giving, chosenGun, nextEquip, nextBullet, loggedArmed, clipSetFor = false, false, nil, 0, 0, false, nil
+local active, giving, chosenGun, nextEquip, nextBullet, clipSetFor = false, false, nil, 0, 0, nil
 local gunGroups
 
 local function isGun(w)
@@ -70,7 +70,6 @@ local function ensureWeaponAsync()
                     WEAPON.SET_PED_INFINITE_AMMO_CLIP(p, true)
                     WEAPON.SET_PED_INFINITE_AMMO(p, true, h)
                     equipGun(p, h)
-                    chaos.log(string.format("Trigger Happy: gave and equipped firearm 0x%X", h))
                     break
                 end
             end
@@ -95,7 +94,7 @@ chaos.effect{
     type = "short",
     desc = "Equips a gun (or gives you a pistol) with infinite ammo and won't let you stop firing.",
     start = function()
-        active, giving, chosenGun, nextEquip, nextBullet, loggedArmed, clipSetFor = true, false, nil, 0, 0, false, nil
+        active, giving, chosenGun, nextEquip, nextBullet, clipSetFor = true, false, nil, 0, 0, nil
         local me = chaos.player()
         if not me:exists() then return end
         local held = WEAPON._GET_PED_CURRENT_HELD_WEAPON(me)
@@ -104,7 +103,6 @@ chaos.effect{
             clipSetFor = held
             WEAPON.SET_PED_INFINITE_AMMO_CLIP(me, true)
             WEAPON.SET_PED_INFINITE_AMMO(me, true, held)
-            chaos.log(string.format("Trigger Happy: using held firearm 0x%X", held))
             return
         end
         local carried = pickCarriedGun(me)
@@ -114,7 +112,6 @@ chaos.effect{
             WEAPON.SET_PED_INFINITE_AMMO_CLIP(me, true)
             WEAPON.SET_PED_INFINITE_AMMO(me, true, carried)
             equipGun(me, carried)
-            chaos.log(string.format("Trigger Happy: equipped carried firearm 0x%X", carried))
             return
         end
         ensureWeaponAsync()
@@ -150,16 +147,10 @@ chaos.effect{
         if not armed then return end
 
         -- Keep aim steady without spamming weapon-state natives; fire via control + direct bullet fallback.
-        local okAim = PAD.SET_CONTROL_VALUE_NEXT_FRAME(0, "INPUT_AIM", 1.0)
+        PAD.SET_CONTROL_VALUE_NEXT_FRAME(0, "INPUT_AIM", 1.0)
         if chaos.vehicle() then PAD.SET_CONTROL_VALUE_NEXT_FRAME(0, "INPUT_VEH_AIM", 1.0) end
-        local okAtk = PAD.SET_CONTROL_VALUE_NEXT_FRAME(0, "INPUT_ATTACK", 1.0)
+        PAD.SET_CONTROL_VALUE_NEXT_FRAME(0, "INPUT_ATTACK", 1.0)
         if chaos.vehicle() then PAD.SET_CONTROL_VALUE_NEXT_FRAME(0, "INPUT_VEH_ATTACK", 1.0) end
-
-        if not loggedArmed then
-            loggedArmed = true
-            chaos.log(string.format("Trigger Happy: armed=true held=0x%X okAim=%s okAtk=%s shooting=%s",
-                held or 0, tostring(okAim), tostring(okAtk), tostring(PED.IS_PED_SHOOTING(me))))
-        end
 
         if not PED.IS_PED_SHOOTING(me) and now >= nextBullet then
             nextBullet = now + 0.16

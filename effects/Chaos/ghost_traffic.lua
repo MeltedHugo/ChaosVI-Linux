@@ -1,5 +1,5 @@
 -- Turns nearby traffic invisible while keeping drivers/passengers visible floating in mid-air, and disables collisions.
-local touched, logged = {}, false
+local touched = {}
 
 local function setNoCollision(target, v, persistentNoCol)
     if not target or not v or not target:exists() or not v:exists() then return end
@@ -34,7 +34,7 @@ chaos.effect{
     metaCategory = "Harmless",
     type = "short",
     desc = "Traffic turns invisible (floating passengers) and passes straight through you.",
-    start = function() touched, logged = {}, false end,
+    start = function() touched = {} end,
     tick = function()
         local me = chaos.player()
         local mine = chaos.vehicle()
@@ -54,14 +54,6 @@ chaos.effect{
                 keepOccupantsVisible(v)
                 setNoCollision(me, v, true)
                 if mine and mine:exists() then setNoCollision(mine, v, true) end
-                if not logged then
-                    local drv = VEHICLE.GET_PED_IN_VEHICLE_SEAT(v, -1)
-                    if drv and drv:exists() then
-                        logged = true
-                        chaos.log(string.format("Ghost Vehicles: vehVis=%s drvVis=%s",
-                            tostring(ENTITY.IS_ENTITY_VISIBLE(v)), tostring(ENTITY.IS_ENTITY_VISIBLE(drv))))
-                    end
-                end
             end
         end
     end,
