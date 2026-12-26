@@ -6090,6 +6090,7 @@ struct Conn {
     SOCKET s;
     bool ws;
     std::string in;
+    uint64_t openedAt = 0;
 };
 
 void httpReply(SOCKET s, const char* status, const char* type, const std::string& body) {
@@ -6117,28 +6118,117 @@ bool wsSend(SOCKET s, const std::string& msg) {
     return sendAll(s, f.data(), int(f.size()));
 }
 
-// One request, whole headers in c.in. False: close the connection.
-bool srvRequest(Conn& c) {
-    const size_t sp1 = c.in.find(' '), sp2 = c.in.find(' ', sp1 + 1);
-    if (sp1 == std::string::npos || sp2 == std::string::npos || c.in.compare(0, 4, "GET ") != 0) {
+bool getHttpHeader(const std::string& headers, const char* nameLower, std::string& out) {
+    out.clear();
+    const size_t nlen = strlen(nameLower);
+    size_t pos = 0;
+    while (pos < headers.size()) {
+        size_t eol = headers.find("\r\n", pos);
+        if (eol == std::string::npos) eol = headers.size();
+        const size_t len = eol - pos;
+        if (len > nlen && headers[pos + nlen] == ':' && _strnicmp(headers.c_str() + pos, nameLower, nlen) == 0) {
+            size_t b = pos + nlen + 1;
+            while (b < eol && (headers[b] == ' ' || headers[b] == '\t')) ++b;
+            size_t e = eol;
+            while (e > b && (headers[e - 1] == ' ' || headers[e - 1] == '\t')) --e;
+            out.assign(headers, b, e - b);
+            return true;
+        }
+        pos = (eol < headers.size()) ? eol + 2 : headers.size();
+    }
+    return false;
+}
+
+bool isAllowedLocalHost(const std::string& hostHdr, int expectedPort) {
+    if (hostHdr.empty()) return false;
+    std::string host = hostHdr;
+    int port = expectedPort;
+    if (host.front() == '[') {
+        const size_t rb = host.find(']');
+        if (rb == std::string::npos) return false;
+        const std::string ip = host.substr(0, rb + 1);
+        if (rb + 1 < host.size()) {
+            if (host[rb + 1] != ':') return false;
+            port = atoi(host.substr(rb + 2).c_str());
+            if (port != expectedPort) return false;
+        }
+        return _stricmp(ip.c_str(), "[::1]") == 0;
+    }
+    const size_t colon = host.find(':');
+    if (colon != std::string::npos) {
+        if (host.find(':', colon + 1) != std::string::npos) return false;
+        const char* pstr = host.c_str() + colon + 1;
+        if (!*pstr) return false;
+        for (const char* p = pstr; *p; ++p)
+            if (*p < '0' || *p > '9') return false;
+        port = atoi(pstr);
+        if (port != expectedPort) return false;
+        host.resize(colon);
+    }
+    return _stricmp(host.c_str(), "127.0.0.1") == 0 || _stricmp(host.c_str(), "localhost") == 0;
+}
+
+bool isLocalHttpUrl(const std::string& val, int expectedPort, bool exactOrigin) {
+    if (_strnicmp(val.c_str(), "http://", 7) != 0) return false;
+    const size_t end = val.find_first_of("/?#", 7);
+    const std::string auth = (end == std::string::npos) ? val.substr(7) : val.substr(7, end - 7);
+    if (auth.find(':') == std::string::npos) return false;  // require explicit expected port
+    if (!isAllowedLocalHost(auth, expectedPort)) return false;
+    return exactOrigin ? (end == std::string::npos) : true;
+}
+
+bool isTrustedBridgeRequest(const std::string& headers, int expectedPort) {
+    std::string host;
+    if (!getHttpHeader(headers, "host", host) || !isAllowedLocalHost(host, expectedPort)) return false;
+    std::string origin;
+    if (getHttpHeader(headers, "origin", origin) && !isLocalHttpUrl(origin, expectedPort, true)) return false;
+    std::string referer;
+    if (getHttpHeader(headers, "referer", referer) && !isLocalHttpUrl(referer, expectedPort, false)) return false;
+    std::string fetchSite;
+    if (getHttpHeader(headers, "sec-fetch-site", fetchSite) &&
+        _stricmp(fetchSite.c_str(), "same-origin") != 0 && _stricmp(fetchSite.c_str(), "none") != 0) {
+        return false;
+    }
+    return true;
+}
+
+// One request, headers sliced cleanly at \r\n\r\n. False: close the connection.
+bool srvRequest(Conn& c, size_t hdrEnd, int boundPort) {
+    const std::string hdrSlice = c.in.substr(0, hdrEnd);
+    const size_t firstEol = hdrSlice.find("\r\n");
+    const std::string reqLine = (firstEol == std::string::npos) ? hdrSlice : hdrSlice.substr(0, firstEol);
+    const std::string headers = (firstEol == std::string::npos) ? std::string() : hdrSlice.substr(firstEol + 2);
+
+    const size_t sp1 = reqLine.find(' '), sp2 = (sp1 == std::string::npos) ? std::string::npos : reqLine.find(' ', sp1 + 1);
+    if (sp1 == std::string::npos || sp2 == std::string::npos || reqLine.compare(0, 4, "GET ") != 0) {
         httpReply(c.s, "405 Method Not Allowed", "text/plain", "GET only");
         return false;
     }
-    const std::string target = c.in.substr(sp1 + 1, sp2 - sp1 - 1);
+    std::string hostHdr;
+    if (!getHttpHeader(headers, "host", hostHdr) || !isAllowedLocalHost(hostHdr, boundPort)) {
+        httpReply(c.s, "403 Forbidden", "text/plain", "forbidden");
+        return false;
+    }
+
+    const std::string target = reqLine.substr(sp1 + 1, sp2 - sp1 - 1);
     const size_t q = target.find('?');
     const std::string path = target.substr(0, q), query = q == std::string::npos ? "" : target.substr(q + 1);
-    std::string lower = c.in;
-    for (char& ch : lower)
-        if (ch >= 'A' && ch <= 'Z') ch = char(ch + 32);
 
-    if (lower.find("upgrade: websocket") != std::string::npos) {
-        const size_t k = lower.find("sec-websocket-key:");
-        if (k == std::string::npos) return false;
-        size_t b = k + 18;
-        while (b < c.in.size() && c.in[b] == ' ') ++b;
-        const size_t e = c.in.find("\r\n", b);
+    std::string upgradeHdr;
+    if (getHttpHeader(headers, "upgrade", upgradeHdr) && _stricmp(upgradeHdr.c_str(), "websocket") == 0) {
+        std::string originHdr;
+        if (getHttpHeader(headers, "origin", originHdr)) {
+            const bool localHttp = isLocalHttpUrl(originHdr, boundPort, true);
+            const bool localFile = _strnicmp(originHdr.c_str(), "file://", 7) == 0 || originHdr == "null";
+            if (!localHttp && !localFile) {
+                httpReply(c.s, "403 Forbidden", "text/plain", "forbidden");
+                return false;
+            }
+        }
+        std::string wsKey;
+        if (!getHttpHeader(headers, "sec-websocket-key", wsKey) || wsKey.empty()) return false;
         const std::string reply = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                                  "Sec-WebSocket-Accept: " + wsAccept(c.in.substr(b, e - b)) + "\r\n\r\n";
+                                  "Sec-WebSocket-Accept: " + wsAccept(wsKey) + "\r\n\r\n";
         if (!sendAll(c.s, reply.data(), int(reply.size()))) return false;
         c.ws = true;
         c.in.clear();
@@ -6155,6 +6245,10 @@ bool srvRequest(Conn& c) {
     if (path == "/" || path == "/overlay") {
         httpReply(c.s, "200 OK", "text/html; charset=utf-8", kOverlayHtml);
     } else if (path == "/bridge") {
+        if (!isTrustedBridgeRequest(headers, boundPort)) {
+            httpReply(c.s, "403 Forbidden", "text/plain", "forbidden");
+            return false;
+        }
         g_bridgeSeen = GetTickCount();
         std::string user;
         {
@@ -6166,6 +6260,10 @@ bool srvRequest(Conn& c) {
                   std::string("{\"on\":") + (g_tiktokOn ? "true" : "false") +
                       ",\"mod\":\"" + "chaos" + "\",\"user\":\"" + user + "\"}");
     } else if (path == "/vote") {
+        if (!isTrustedBridgeRequest(headers, boundPort)) {
+            httpReply(c.s, "403 Forbidden", "text/plain", "forbidden");
+            return false;
+        }
         const std::string user = cleanText(queryParam(query, "user"), 40);
         const std::string n = queryParam(query, "n");
         const bool on = g_tiktokOn;
@@ -6255,18 +6353,26 @@ void srvLoop() {
             closeAll();
             continue;
         }
+        const uint64_t nowMs = GetTickCount64();
         for (size_t i = 0; i < conns.size();) {
             Conn& c = conns[i];
             bool keep = true;
-            if (pfds[1 + i].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL)) {
+            if (!c.ws && (nowMs - c.openedAt) >= 5000ull) {
+                keep = false;
+            } else if (pfds[1 + i].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL)) {
                 char buf[2048];
                 const int k = recv(c.s, buf, sizeof buf, 0);
                 if (k <= 0) keep = false;
                 else if (c.ws) keep = (uint8_t(buf[0]) & 0x0F) != 0x8;  // an overlay's frames are ignored; close ends it
                 else {
                     c.in.append(buf, size_t(k));
-                    if (c.in.find("\r\n\r\n") != std::string::npos) keep = srvRequest(c);
-                    else if (c.in.size() > 8192) keep = false;
+                    const size_t hdrEnd = c.in.find("\r\n\r\n");
+                    if (hdrEnd != std::string::npos) {
+                        if (hdrEnd > 8192) keep = false;
+                        else keep = srvRequest(c, hdrEnd, boundPort);
+                    } else if (c.in.size() > 8192) {
+                        keep = false;
+                    }
                 }
             }
             if (!keep) {
@@ -6289,7 +6395,7 @@ void srvLoop() {
                 } else {
                     timeval sndTv{0, 500000};  // a stalled overlay can't hold the server up for long
                     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &sndTv, sizeof sndTv);
-                    conns.push_back({s, false, {}});
+                    conns.push_back({s, false, {}, GetTickCount64()});
                 }
             }
         }
