@@ -5884,7 +5884,7 @@ std::atomic<bool> g_srvWanted{false}, g_srvRunning{false};
 std::atomic<int> g_srvState{0};  // 0 off, 1 listening, 3 port in use (another program has it)
 std::atomic<int> g_srvPort{9091};  // Overlay Port: 9091 (Chaos Mod V's) or 1024-65535
 std::atomic<bool> g_owncastOn{false}, g_owncastWanted{false}, g_owncastRunning{false};
-std::atomic<bool> g_fallbackGithubProxy{false}, g_usingHostNet{false};
+std::atomic<bool> g_fallbackGithubProxy{false}, g_wantBridgeHttp{false};
 std::atomic<int> g_owncastState{0};  // 0 idle, 1 connecting, 2 connected, 3 failed/retrying, 4 needs access token
 std::atomic<int> g_owncastGen{0};
 std::string g_owncastUrl, g_owncastToken; // guarded by g_chatMx
@@ -5955,7 +5955,7 @@ void syncBridgeConfig() {
     if (g_owncastWanted) {
         parseUrlHostPort(ocUrl, ocHost, ocPort);
     }
-    const int httpPort = (g_srvWanted && !g_usingHostNet) ? g_srvPort.load() : 0;
+    const int httpPort = (g_srvWanted && g_wantBridgeHttp) ? g_srvPort.load() : 0;
     chaos_bridge_set_state(vkcaptureEnvOn() ? 1 : 0, g_chatWanted ? 1 : 0, httpPort,
                            g_fallbackGithubProxy ? 1 : 0, ocHost.empty() ? nullptr : ocHost.c_str(), ocPort);
 }
@@ -6216,6 +6216,8 @@ bool srvRequest(Conn& c, size_t hdrEnd, int boundPort) {
 void srvLoop() {
     SOCKET ls = INVALID_SOCKET;
     int boundPort = 0;
+    int lastLoggedState = -1;
+    int lastLoggedPort = 0;
     std::vector<Conn> conns;
     uint32_t nextBind = 0;
     auto closeAll = [&] {
@@ -6223,13 +6225,13 @@ void srvLoop() {
         conns.clear();
         if (ls != INVALID_SOCKET) closesocket(ls);
         ls = INVALID_SOCKET;
-        if (g_usingHostNet.exchange(false)) syncBridgeConfig();
+        if (g_wantBridgeHttp.exchange(false)) syncBridgeConfig();
     };
     while (chatAlive()) {
         if (!g_srvWanted) {
             closeAll();
             g_srvState = 0;
-            syncBridgeConfig();
+            lastLoggedState = 0;
             Sleep(250);
             continue;
         }
@@ -6240,20 +6242,30 @@ void srvLoop() {
         if (ls == INVALID_SOCKET) {
             if (nextBind == 0 || int32_t(GetTickCount() - nextBind) >= 0) {
                 boundPort = g_srvPort;
+                if (g_wantBridgeHttp.exchange(false)) syncBridgeConfig();
                 const int hostFd = vh_host_listen_loopback(uint16_t(boundPort), 8, nullptr);
                 if (hostFd >= 0) {
-                    g_usingHostNet = true;
                     ls = hostFd;
                     g_srvState = 1;
-                    syncBridgeConfig();
+                    if (lastLoggedState != 1 || lastLoggedPort != boundPort) {
+                        char msg[128];
+                        snprintf(msg, sizeof msg, "chaos: overlay listening on http://127.0.0.1:%d (host loopback)", boundPort);
+                        logLine(msg);
+                        lastLoggedState = 1;
+                        lastLoggedPort = boundPort;
+                    }
                 } else if (hostFd != -38 /* -ENOSYS */) {
-                    g_usingHostNet = false;
                     ls = INVALID_SOCKET;
                     g_srvState = 3;
                     nextBind = GetTickCount() + 3000;
+                    if (lastLoggedState != 3 || lastLoggedPort != boundPort) {
+                        char msg[128];
+                        snprintf(msg, sizeof msg, "chaos: overlay port %d unavailable (host_net err=%d)", boundPort, hostFd);
+                        logLine(msg);
+                        lastLoggedState = 3;
+                        lastLoggedPort = boundPort;
+                    }
                 } else {
-                    g_usingHostNet = false;
-                    syncBridgeConfig();
                     ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
                     int reuse = 1;
                     setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse);
@@ -6266,8 +6278,24 @@ void srvLoop() {
                         ls = INVALID_SOCKET;
                         g_srvState = 3;
                         nextBind = GetTickCount() + 3000;  // try again shortly (the other program may close)
+                        if (lastLoggedState != 3 || lastLoggedPort != boundPort) {
+                            char msg[128];
+                            snprintf(msg, sizeof msg, "chaos: overlay port %d in use (fallback bind failed)", boundPort);
+                            logLine(msg);
+                            lastLoggedState = 3;
+                            lastLoggedPort = boundPort;
+                        }
                     } else {
                         g_srvState = 1;
+                        g_wantBridgeHttp = true;
+                        syncBridgeConfig();
+                        if (lastLoggedState != 2 || lastLoggedPort != boundPort) {
+                            char msg[128];
+                            snprintf(msg, sizeof msg, "chaos: overlay listening on http://127.0.0.1:%d (bridge relay)", boundPort);
+                            logLine(msg);
+                            lastLoggedState = 2;
+                            lastLoggedPort = boundPort;
+                        }
                     }
                 }
             }
