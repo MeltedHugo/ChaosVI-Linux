@@ -1,12 +1,83 @@
 //! Chaos VI by Ghostdudes — native PengVIn Linux Mod ABI v1 port.
 
-use std::fs;
+use std::fs::{self, DirBuilder};
 use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 include!(concat!(env!("OUT_DIR"), "/shipped_effects.rs"));
 const EMBEDDED_BRIDGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/chaos-vi-bridge"));
+
+static BRIDGE_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
+
+unsafe extern "C" {
+    fn geteuid() -> u32;
+}
+
+fn current_euid() -> u32 {
+    unsafe { geteuid() }
+}
+
+fn resolve_private_base_dir(xdg_runtime_dir: Option<&str>, fallback_tmp: &Path) -> PathBuf {
+    let uid = current_euid();
+    if let Some(xdg) = xdg_runtime_dir.filter(|s| !s.is_empty()) {
+        let candidate = Path::new(xdg);
+        if let Ok(meta) = fs::symlink_metadata(candidate) {
+            if !meta.file_type().is_symlink() && meta.is_dir() && meta.uid() == uid {
+                return candidate.to_path_buf();
+            }
+        }
+    }
+    fallback_tmp.to_path_buf()
+}
+
+fn create_private_bridge_dir_in(base: &Path) -> io::Result<PathBuf> {
+    let uid = current_euid();
+    let pid = std::process::id();
+    for _ in 0..64 {
+        let seq = BRIDGE_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0u128, |d| d.as_nanos()) as u32;
+        let candidate = base.join(format!("cvb-{pid:x}-{seq:x}-{nanos:08x}"));
+        match DirBuilder::new().mode(0o700).create(&candidate) {
+            Ok(()) => {
+                let meta = fs::symlink_metadata(&candidate)?;
+                if meta.file_type().is_symlink() || !meta.is_dir() || meta.uid() != uid {
+                    let _ = fs::remove_dir_all(&candidate);
+                    return Err(io::Error::other("created bridge directory failed ownership check"));
+                }
+                if (meta.permissions().mode() & 0o777) != 0o700 {
+                    fs::set_permissions(&candidate, fs::Permissions::from_mode(0o700))?;
+                }
+                return Ok(candidate);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "failed to allocate unique private bridge directory",
+    ))
+}
+
+#[cfg(not(test))]
+fn create_private_bridge_dir() -> io::Result<PathBuf> {
+    let xdg = std::env::var("XDG_RUNTIME_DIR").ok();
+    let tmp = std::env::temp_dir();
+    let base = resolve_private_base_dir(xdg.as_deref(), &tmp);
+    create_private_bridge_dir_in(&base)
+}
+
+#[cfg(not(test))]
+fn vkcapture_env_enabled() -> bool {
+    matches!(
+        std::env::var("OBS_VKCAPTURE").ok().as_deref(),
+        Some(v) if !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")
+    )
+}
 
 fn sync_file_if_changed(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<bool> {
     if let Some(parent) = path.parent() {
@@ -114,12 +185,13 @@ fn resolve_bridge_binary(mod_dir: &Path, data_dir: &Path) -> io::Result<PathBuf>
 
 #[cfg(not(test))]
 mod runtime {
-    use std::ffi::{CString, c_char};
+    use std::ffi::{CString, c_char, c_int};
     use std::fs;
     use std::io::PipeWriter;
     use std::os::fd::AsFd;
     use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, OnceLock};
 
     use pengvin_mod::actions::{ActionId, KeyChord};
     use pengvin_mod::input::{MOD_CTRL, Pad, VK_L};
@@ -127,7 +199,10 @@ mod runtime {
     use pengvin_mod::programs::Started;
     use pengvin_mod::{Host, HostApi, LogLevel, NativeMod, declare_mod};
 
-    use super::{ensure_shipped_effects, resolve_bridge_binary};
+    use super::{
+        create_private_bridge_dir, ensure_shipped_effects, resolve_bridge_binary,
+        vkcapture_env_enabled,
+    };
 
     const ACT_CHAOS: usize = 0;
     const ACT_MENU: usize = 1;
@@ -144,7 +219,14 @@ mod runtime {
         fn vh_pengvin_on_mouse(buttons: u8, dx: i32, dy: i32, wheel: i32) -> bool;
         fn vh_pengvin_on_gamepad(slot: u32, connected: bool, pad: *mut Pad) -> u32;
         fn vh_pengvin_shutdown();
-        fn chaos_bridge_start_game_relays(dir: *const c_char);
+        fn chaos_bridge_register_ensure(
+            cb: Option<unsafe extern "C" fn(vkcapture_wanted: c_int) -> *const c_char>,
+        );
+        fn chaos_bridge_start_game_relays(
+            dir: *const c_char,
+            vkcapture_wanted: c_int,
+            http_port: c_int,
+        );
         fn chaos_default_hotkeys(vks: *mut u8, mods: *mut u8);
         fn chaos_set_action_ids(
             toggle_chaos: u32,
@@ -171,12 +253,55 @@ mod runtime {
     }
 
     struct BridgeGuard {
-        _keepalive: PipeWriter,
-        _started: Started,
+        keepalive: Option<PipeWriter>,
+        started: Option<Started>,
+        dir_path: PathBuf,
+        dir_cstr: CString,
     }
 
-    struct ChaosViMod {
-        bridge: Mutex<Option<BridgeGuard>>,
+    impl Drop for BridgeGuard {
+        fn drop(&mut self) {
+            self.keepalive.take();
+            self.started.take();
+            let _ = fs::remove_dir_all(&self.dir_path);
+        }
+    }
+
+    struct BridgeController {
+        host: Host,
+        mod_dir: PathBuf,
+        data_dir: PathBuf,
+        guard: Mutex<Option<BridgeGuard>>,
+        shutting_down: AtomicBool,
+    }
+
+    static BRIDGE_CTRL: OnceLock<BridgeController> = OnceLock::new();
+
+    struct ChaosViMod;
+
+    unsafe extern "C" fn on_ensure_bridge(vkcapture_wanted: c_int) -> *const c_char {
+        let Some(ctrl) = BRIDGE_CTRL.get() else {
+            return std::ptr::null();
+        };
+        if ctrl.shutting_down.load(Ordering::Acquire) {
+            return std::ptr::null();
+        }
+        let Ok(mut slot) = ctrl.guard.lock() else {
+            return std::ptr::null();
+        };
+        if ctrl.shutting_down.load(Ordering::Acquire) {
+            return std::ptr::null();
+        }
+        if slot.is_none() {
+            *slot = start_network_bridge(
+                ctrl.host,
+                &ctrl.mod_dir,
+                &ctrl.data_dir,
+                vkcapture_wanted != 0,
+            );
+        }
+        slot.as_ref()
+            .map_or(std::ptr::null(), |g| g.dir_cstr.as_ptr())
     }
 
     fn resolve_dirs(host: Host) -> (PathBuf, PathBuf) {
@@ -200,13 +325,28 @@ mod runtime {
         (mod_dir, data_dir)
     }
 
-    fn start_network_bridge(host: Host, mod_dir: &Path, data_dir: &Path) -> Option<BridgeGuard> {
-        let runtime_dir = std::env::var("XDG_RUNTIME_DIR")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "/tmp".to_owned());
-        let bridge_dir = format!("{runtime_dir}/pengvin-chaos-bridge");
-        let _ = fs::create_dir_all(&bridge_dir);
+    fn start_network_bridge(
+        host: Host,
+        mod_dir: &Path,
+        data_dir: &Path,
+        vkcapture_wanted: bool,
+    ) -> Option<BridgeGuard> {
+        let bridge_path = match create_private_bridge_dir() {
+            Ok(p) => p,
+            Err(why) => {
+                log_line(
+                    host,
+                    LogLevel::Warn,
+                    &format!("chaos-vi: failed to create private bridge directory: {why}"),
+                );
+                return None;
+            }
+        };
+        let bridge_dir = bridge_path.to_string_lossy().into_owned();
+        let Ok(dir_cstr) = CString::new(bridge_dir.as_str()) else {
+            let _ = fs::remove_dir_all(&bridge_path);
+            return None;
+        };
 
         let helper_bin = match resolve_bridge_binary(mod_dir, data_dir) {
             Ok(p) => p,
@@ -216,6 +356,7 @@ mod runtime {
                     LogLevel::Warn,
                     &format!("chaos-vi: failed to stage host network bridge: {why}"),
                 );
+                let _ = fs::remove_dir_all(&bridge_path);
                 return None;
             }
         };
@@ -227,13 +368,18 @@ mod runtime {
                 LogLevel::Warn,
                 "chaos-vi: failed to create bridge keepalive pipe",
             );
+            let _ = fs::remove_dir_all(&bridge_path);
             return None;
         };
 
-        let started = match host
-            .programs()
-            .start(&[&helper_str, &bridge_dir], Some(rx.as_fd()), 0, true)
-        {
+        let started = if vkcapture_wanted {
+            host.programs()
+                .start(&[&helper_str, &bridge_dir, "--vkcapture"], Some(rx.as_fd()), 0, true)
+        } else {
+            host.programs()
+                .start(&[&helper_str, &bridge_dir], Some(rx.as_fd()), 0, true)
+        };
+        let started = match started {
             Ok(s) => s,
             Err(why) => {
                 log_line(
@@ -243,25 +389,28 @@ mod runtime {
                         "chaos-vi: failed to start host network bridge ({helper_str}): {why}"
                     ),
                 );
+                let _ = fs::remove_dir_all(&bridge_path);
                 return None;
             }
         };
         drop(rx);
 
-        if let Ok(c_dir) = CString::new(bridge_dir.as_str()) {
-            unsafe { chaos_bridge_start_game_relays(c_dir.as_ptr()) };
+        unsafe {
+            chaos_bridge_start_game_relays(dir_cstr.as_ptr(), if vkcapture_wanted { 1 } else { 0 }, 0);
         }
         log_line(
             host,
             LogLevel::Info,
             &format!(
-                "chaos-vi: host bridge started (pid={}, dir={bridge_dir})",
-                started.pid
+                "chaos-vi: host bridge started on demand (pid={}, vkcapture={})",
+                started.pid, vkcapture_wanted
             ),
         );
         Some(BridgeGuard {
-            _keepalive: tx,
-            _started: started,
+            keepalive: Some(tx),
+            started: Some(started),
+            dir_path: bridge_path,
+            dir_cstr,
         })
     }
 
@@ -280,14 +429,22 @@ mod runtime {
                     &format!("chaos-vi: failed to stage shipped Lua effects: {why}"),
                 );
             }
-            let bridge = start_network_bridge(host, &mod_dir, &data_dir);
+            let _ = BRIDGE_CTRL.set(BridgeController {
+                host,
+                mod_dir,
+                data_dir,
+                guard: Mutex::new(None),
+                shutting_down: AtomicBool::new(false),
+            });
+            unsafe { chaos_bridge_register_ensure(Some(on_ensure_bridge)) };
+            if vkcapture_env_enabled() {
+                unsafe { on_ensure_bridge(1) };
+            }
             let ok = unsafe { vh_pengvin_init(host.raw()) };
             if !ok {
                 return Err("vh_pengvin_init failed".to_owned());
             }
-            Ok(Self {
-                bridge: Mutex::new(bridge),
-            })
+            Ok(Self)
         }
 
         fn register(&self, host: Host) -> Result<(), String> {
@@ -365,9 +522,15 @@ mod runtime {
         }
 
         fn shutdown(&self) {
-            unsafe { vh_pengvin_shutdown() };
-            if let Ok(mut guard) = self.bridge.lock() {
-                guard.take();
+            unsafe {
+                vh_pengvin_shutdown();
+                chaos_bridge_register_ensure(None);
+            }
+            if let Some(ctrl) = BRIDGE_CTRL.get() {
+                ctrl.shutting_down.store(true, Ordering::Release);
+                if let Ok(mut guard) = ctrl.guard.lock() {
+                    guard.take();
+                }
             }
         }
     }
@@ -463,5 +626,127 @@ mod tests {
             fs::metadata(&p).unwrap().permissions().mode() & 0o777,
             0o755
         );
+    }
+
+    #[test]
+    fn private_bridge_dir_uses_0700_and_rejects_untrusted_xdg_fallback() {
+        let tmp = TempDir::new("priv-dir");
+        let xdg = tmp.0.join("xdg");
+        let fallback = tmp.0.join("fallback");
+        fs::create_dir_all(&xdg).unwrap();
+        fs::create_dir_all(&fallback).unwrap();
+
+        // Valid XDG dir -> resolves to xdg and creates unique 0700 child owned by us.
+        let resolved_xdg = resolve_private_base_dir(xdg.to_str(), &fallback);
+        assert_eq!(resolved_xdg, xdg);
+        let d1 = create_private_bridge_dir_in(&resolved_xdg).unwrap();
+        let d2 = create_private_bridge_dir_in(&resolved_xdg).unwrap();
+        assert_ne!(d1, d2);
+        let meta1 = fs::symlink_metadata(&d1).unwrap();
+        assert!(meta1.is_dir());
+        assert!(!meta1.file_type().is_symlink());
+        assert_eq!(meta1.uid(), current_euid());
+        assert_eq!(meta1.permissions().mode() & 0o777, 0o700);
+
+        // Unset XDG or symlink XDG -> safely falls back without fixed path collision.
+        assert_eq!(resolve_private_base_dir(None, &fallback), fallback);
+        let sym_xdg = tmp.0.join("sym-xdg");
+        std::os::unix::fs::symlink(&xdg, &sym_xdg).unwrap();
+        assert_eq!(
+            resolve_private_base_dir(sym_xdg.to_str(), &fallback),
+            fallback
+        );
+        let d3 = create_private_bridge_dir_in(&fallback).unwrap();
+        assert_ne!(d3.file_name().unwrap(), "pengvin-chaos-bridge");
+        assert_eq!(
+            fs::symlink_metadata(&d3).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+
+    #[test]
+    fn bridge_proxy_enforces_ctrl_and_allowlist() {
+        use std::io::{Read, Write};
+        use std::os::unix::net::UnixStream;
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        let tmp = TempDir::new("bp");
+        let bin_path = tmp.0.join("bridge");
+        fs::write(&bin_path, EMBEDDED_BRIDGE).unwrap();
+        fs::set_permissions(&bin_path, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let bridge_dir = create_private_bridge_dir_in(&tmp.0).unwrap();
+        let mut child = Command::new(&bin_path)
+            .arg(&bridge_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+
+        let ctrl_sock = bridge_dir.join("ctrl.sock");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !ctrl_sock.exists() {
+            assert!(Instant::now() < deadline, "ctrl.sock did not appear");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        // Unrequested listeners must NOT exist on startup.
+        assert!(!bridge_dir.join("proxy.sock").exists());
+        assert!(!bridge_dir.join("twitch.sock").exists());
+        assert!(!bridge_dir.join("vkcapture.sock").exists());
+
+        let send_ctrl = |cmd: &str| {
+            let mut s = UnixStream::connect(&ctrl_sock).unwrap();
+            s.write_all(cmd.as_bytes()).unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).unwrap();
+            out
+        };
+
+        assert_eq!(send_ctrl("PROXY 1 - 0\n"), "OK\n");
+        let proxy_sock = bridge_dir.join("proxy.sock");
+        let p_deadline = Instant::now() + Duration::from_secs(2);
+        while !proxy_sock.exists() {
+            assert!(Instant::now() < p_deadline, "proxy.sock did not appear");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            fs::symlink_metadata(&proxy_sock).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        let try_connect = |target: &str| {
+            let mut s = UnixStream::connect(&proxy_sock).unwrap();
+            s.write_all(format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").as_bytes())
+                .unwrap();
+            let mut buf = [0u8; 256];
+            let n = s.read(&mut buf).unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        };
+
+        // Arbitrary hosts, private IPs when not configured, and non-443 GitHub ports must be denied.
+        assert!(try_connect("example.com:443").starts_with("HTTP/1.1 403"));
+        assert!(try_connect("127.0.0.1:8080").starts_with("HTTP/1.1 403"));
+        assert!(try_connect("api.github.com:80").starts_with("HTTP/1.1 403"));
+
+        // Configuring Owncast host+port permits only that exact host+port.
+        assert_eq!(send_ctrl("PROXY 1 127.0.0.1 8080\n"), "OK\n");
+        assert!(try_connect("127.0.0.1:9999").starts_with("HTTP/1.1 403"));
+
+        // Disabling proxy unlinks proxy.sock cleanly.
+        assert_eq!(send_ctrl("PROXY 0 - 0\n"), "OK\n");
+        let u_deadline = Instant::now() + Duration::from_secs(2);
+        while proxy_sock.exists() {
+            assert!(Instant::now() < u_deadline, "proxy.sock did not unlink");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        // Closing keepalive pipe stops bridge and unlinks ctrl.sock.
+        drop(child.stdin.take());
+        let status = child.wait().unwrap();
+        assert!(status.success());
+        assert!(!ctrl_sock.exists());
     }
 }

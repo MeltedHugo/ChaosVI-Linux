@@ -1,9 +1,23 @@
-// Host-side network & obs-vkcapture bridge for Chaos VI on PengVIn.
-// Launched by PengVIn's ProgramsApi (with network = true) in the host network namespace.
-// Exits automatically when stdin (keepalive pipe from the game) hits EOF.
+/*
+ * Host-network namespace bridge for Chaos VI under PengVIn.
+ *
+ * PengVIn spawns this helper in the host network namespace via host.programs().start()
+ * with network = true. It stays dormant except for $DIR/ctrl.sock (0600 inside 0700 dir)
+ * and --vkcapture when requested, enabling individual relays strictly on demand:
+ *
+ *   vkcapture.sock  -> host @/com/obsproject/vkcapture (SCM_RIGHTS DMA-BUF fds)
+ *   twitch.sock     -> irc.chat.twitch.tv:6667 (public IP validation, timeout, cap)
+ *   http-relay.sock <- host 127.0.0.1:<port> (single configured fallback port)
+ *   proxy.sock      -> HTTPS CONNECT allowlist ONLY:
+ *                      api.github.com:443, raw.githubusercontent.com:443,
+ *                      plus explicitly configured Owncast host:port.
+ *
+ * Exits cleanly when stdin (keepalive pipe from PengVIn / libchaos_vi.so) hits EOF.
+ */
 
 #define _GNU_SOURCE
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -11,591 +25,1019 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
-#include <stddef.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
 
-static char g_dir[256];
+#define CONNECT_TIMEOUT_MS 10000
+#define HTTP_IDLE_TIMEOUT_MS 60000
+#define PROXY_IDLE_TIMEOUT_MS 120000
+#define TWITCH_IDLE_TIMEOUT_MS 360000
+#define CTRL_IO_TIMEOUT_MS 2000
 
-static void close_fds(const int* fds, int count) {
-    for (int i = 0; i < count; ++i) {
-        if (fds[i] >= 0) close(fds[i]);
-    }
+#define MAX_TOTAL_CONNS 32
+#define MAX_VK_CONNS 8
+#define MAX_HTTP_CONNS 16
+#define MAX_TWITCH_CONNS 4
+#define MAX_PROXY_CONNS 16
+
+static char g_dir[256];
+static atomic_int g_stop_all = 0;
+static atomic_int g_active_total = 0;
+static atomic_int g_active_vk = 0;
+static atomic_int g_active_http = 0;
+static atomic_int g_active_twitch = 0;
+static atomic_int g_active_proxy = 0;
+
+static pthread_mutex_t g_cfg_mx = PTHREAD_MUTEX_INITIALIZER;
+static int g_allow_github = 0;
+static char g_owncast_host[256] = {0};
+static uint16_t g_owncast_port = 0;
+static int g_owncast_allow_private = 0;
+
+struct svc_ctrl {
+    pthread_mutex_t mx;
+    int running;
+    int stop_pipe[2];
+    int param;
+    pthread_t tid;
+};
+
+static struct svc_ctrl g_svc_vk = {.mx = PTHREAD_MUTEX_INITIALIZER, .stop_pipe = {-1, -1}};
+static struct svc_ctrl g_svc_tw = {.mx = PTHREAD_MUTEX_INITIALIZER, .stop_pipe = {-1, -1}};
+static struct svc_ctrl g_svc_ht = {.mx = PTHREAD_MUTEX_INITIALIZER, .stop_pipe = {-1, -1}};
+static struct svc_ctrl g_svc_px = {.mx = PTHREAD_MUTEX_INITIALIZER, .stop_pipe = {-1, -1}};
+
+static void sock_path(char *dst, size_t cap, const char *name) {
+    snprintf(dst, cap, "%s/%s", g_dir, name);
 }
 
-static int send_all_with_fds(int fd, const uint8_t* buf, size_t len, const int* fds, int nfds) {
-    size_t sent = 0;
-    while (sent < len || (sent == 0 && nfds > 0)) {
-        struct iovec iov;
-        iov.iov_base = (void*)(buf + sent);
-        iov.iov_len = len - sent;
+static int verify_private_dir(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return 0;
+    if (!S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode)) return 0;
+    if (st.st_uid != geteuid()) return 0;
+    if ((st.st_mode & 0777) != 0700) {
+        if (chmod(path, 0700) != 0) return 0;
+    }
+    return 1;
+}
 
-        struct msghdr msg;
-        memset(&msg, 0, sizeof(msg));
-        msg.msg_iov = &iov;
-        msg.msg_iovlen = 1;
+static int peer_uid_matches(int fd) {
+    struct ucred cred;
+    socklen_t len = sizeof(cred);
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) return 0;
+    return cred.uid == geteuid();
+}
 
-        char cbuf[CMSG_SPACE(sizeof(int) * 32)];
-        if (nfds > 0) {
-            int n = nfds > 32 ? 32 : nfds;
-            memset(cbuf, 0, sizeof(cbuf));
-            msg.msg_control = cbuf;
-            msg.msg_controllen = CMSG_SPACE(sizeof(int) * (size_t)n);
-            struct cmsghdr* cmsg = CMSG_FIRSTHDR(&msg);
-            cmsg->cmsg_level = SOL_SOCKET;
-            cmsg->cmsg_type = SCM_RIGHTS;
-            cmsg->cmsg_len = CMSG_LEN(sizeof(int) * (size_t)n);
-            memcpy(CMSG_DATA(cmsg), fds, sizeof(int) * (size_t)n);
-            nfds = 0; // send control data once
-        }
+static int set_nonblock(int fd, int on) {
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0) return -1;
+    return fcntl(fd, F_SETFL, on ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK));
+}
 
-        ssize_t r = sendmsg(fd, &msg, MSG_NOSIGNAL);
-        if (r < 0) {
+static int write_all(int fd, const void *buf, size_t len) {
+    const uint8_t *p = (const uint8_t *)buf;
+    size_t off = 0;
+    while (off < len) {
+        ssize_t w = send(fd, p + off, len - off, MSG_NOSIGNAL);
+        if (w < 0) {
             if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+                if (poll(&pfd, 1, 5000) <= 0) return -1;
+                continue;
+            }
             return -1;
         }
-        if (r == 0) return -1;
-        sent += (size_t)r;
+        if (w == 0) return -1;
+        off += (size_t)w;
     }
     return 0;
 }
 
-static void relay_scm_pair(int a, int b) {
-    uint8_t buf[16384];
-    char cbuf[CMSG_SPACE(sizeof(int) * 32)];
-    struct pollfd pfds[2];
-    pfds[0].fd = a;
-    pfds[0].events = POLLIN;
-    pfds[1].fd = b;
-    pfds[1].events = POLLIN;
-
-    for (;;) {
-        int pr = poll(pfds, 2, -1);
-        if (pr < 0) {
-            if (errno == EINTR) continue;
-            break;
-        }
-        for (int i = 0; i < 2; ++i) {
-            if (pfds[i].revents & (POLLERR | POLLNVAL)) goto done;
-            if (pfds[i].revents & POLLIN) {
-                int src = pfds[i].fd;
-                int dst = pfds[1 - i].fd;
-                struct iovec iov;
-                iov.iov_base = buf;
-                iov.iov_len = sizeof(buf);
-                struct msghdr msg;
-                memset(&msg, 0, sizeof(msg));
-                msg.msg_iov = &iov;
-                msg.msg_iovlen = 1;
-                msg.msg_control = cbuf;
-                msg.msg_controllen = sizeof(cbuf);
-
-                ssize_t n = recvmsg(src, &msg, MSG_CMSG_CLOEXEC);
-                if (n <= 0) {
-                    if (n < 0 && errno == EINTR) continue;
-                    goto done;
-                }
-                int fds[32];
-                int nfds = 0;
-                for (struct cmsghdr* c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
-                    if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
-                        size_t data_len = c->cmsg_len - CMSG_LEN(0);
-                        int count = (int)(data_len / sizeof(int));
-                        const int* ptr = (const int*)CMSG_DATA(c);
-                        for (int k = 0; k < count && nfds < 32; ++k) {
-                            fds[nfds++] = ptr[k];
-                        }
-                    }
-                }
-                int ok = send_all_with_fds(dst, buf, (size_t)n, fds, nfds);
-                close_fds(fds, nfds);
-                if (ok < 0) goto done;
-            } else if (pfds[i].revents & POLLHUP) {
-                goto done;
+static int try_acquire_slot(atomic_int *sub, int sub_cap) {
+    int tot = atomic_load(&g_active_total);
+    while (tot < MAX_TOTAL_CONNS) {
+        if (atomic_compare_exchange_weak(&g_active_total, &tot, tot + 1)) {
+            int s = atomic_load(sub);
+            while (s < sub_cap) {
+                if (atomic_compare_exchange_weak(sub, &s, s + 1)) return 1;
             }
+            atomic_fetch_sub(&g_active_total, 1);
+            return 0;
         }
     }
-done:
-    close(a);
-    close(b);
+    return 0;
 }
 
-static void relay_tcp_pair(int a, int b) {
-    uint8_t buf[16384];
-    struct pollfd pfds[2];
-    pfds[0].fd = a;
-    pfds[0].events = POLLIN;
-    pfds[1].fd = b;
-    pfds[1].events = POLLIN;
-
-    for (;;) {
-        int pr = poll(pfds, 2, -1);
-        if (pr < 0) {
-            if (errno == EINTR) continue;
-            break;
-        }
-        for (int i = 0; i < 2; ++i) {
-            if (pfds[i].revents & (POLLERR | POLLNVAL)) goto done;
-            if (pfds[i].revents & POLLIN) {
-                int src = pfds[i].fd;
-                int dst = pfds[1 - i].fd;
-                ssize_t n = recv(src, buf, sizeof(buf), 0);
-                if (n <= 0) {
-                    if (n < 0 && errno == EINTR) continue;
-                    goto done;
-                }
-                size_t sent = 0;
-                while (sent < (size_t)n) {
-                    ssize_t r = send(dst, buf + sent, (size_t)n - sent, MSG_NOSIGNAL);
-                    if (r < 0) {
-                        if (errno == EINTR) continue;
-                        goto done;
-                    }
-                    if (r == 0) goto done;
-                    sent += (size_t)r;
-                }
-            } else if (pfds[i].revents & POLLHUP) {
-                goto done;
-            }
-        }
-    }
-done:
-    close(a);
-    close(b);
+static void release_slot(atomic_int *sub) {
+    atomic_fetch_sub(sub, 1);
+    atomic_fetch_sub(&g_active_total, 1);
 }
 
-static int listen_unix_path(const char* path) {
+static int listen_unix_path(const char *path, int backlog) {
     unlink(path);
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
+    if (strlen(path) >= sizeof(addr.sun_path)) {
+        close(fd);
+        return -1;
+    }
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
-    if (bind(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
         close(fd);
         return -1;
     }
     chmod(path, 0600);
-    if (listen(fd, 16) < 0) {
+    if (listen(fd, backlog) != 0) {
         close(fd);
+        unlink(path);
         return -1;
     }
     return fd;
 }
 
-static int connect_unix_path(const char* path) {
+static int connect_unix_path(const char *path) {
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
+    if (strlen(path) >= sizeof(addr.sun_path)) {
+        close(fd);
+        return -1;
+    }
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
-    if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
         close(fd);
         return -1;
     }
     return fd;
 }
 
-static int connect_abstract_unix(const char* name) {
+static int connect_abstract_unix(const char *name) {
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
+    addr.sun_path[0] = '\0';
     size_t nlen = strlen(name);
-    if (nlen + 1 >= sizeof(addr.sun_path)) {
+    if (nlen + 1 > sizeof(addr.sun_path)) {
         close(fd);
         return -1;
     }
-    addr.sun_path[0] = '\0';
     memcpy(addr.sun_path + 1, name, nlen);
-    socklen_t len = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + nlen);
-    if (connect(fd, (struct sockaddr*)&addr, len) < 0) {
+    socklen_t slen = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + nlen);
+    if (connect(fd, (struct sockaddr *)&addr, slen) != 0) {
         close(fd);
         return -1;
     }
     return fd;
 }
 
-struct PairArgs {
+static int listen_host_loopback(uint16_t port) {
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(port);
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 16) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static int is_ipv4_allowed(uint32_t ip_host, int allow_private) {
+    uint8_t b0 = (uint8_t)(ip_host >> 24);
+    uint8_t b1 = (uint8_t)(ip_host >> 16);
+    if (b0 == 0) return 0;                  /* 0.0.0.0/8 */
+    if ((ip_host & 0xF0000000u) == 0xE0000000u) return 0; /* 224.0.0.0/4 multicast */
+    if ((ip_host & 0xF0000000u) == 0xF0000000u) return 0; /* 240.0.0.0/4 reserved */
+    if (allow_private) return 1;
+    if (b0 == 127) return 0;                /* 127.0.0.0/8 loopback */
+    if (b0 == 10) return 0;                 /* 10.0.0.0/8 */
+    if (b0 == 172 && b1 >= 16 && b1 <= 31) return 0; /* 172.16.0.0/12 */
+    if (b0 == 192 && b1 == 168) return 0;   /* 192.168.0.0/16 */
+    if (b0 == 169 && b1 == 254) return 0;   /* 169.254.0.0/16 link-local */
+    if (b0 == 100 && (b1 >= 64 && b1 <= 127)) return 0; /* 100.64.0.0/10 CGNAT */
+    if ((ip_host & 0xFFFFFF00u) == 0xC0000000u) return 0; /* 192.0.0.0/24 */
+    if ((ip_host & 0xFFFFFF00u) == 0xC0000200u) return 0; /* 192.0.2.0/24 TEST-NET-1 */
+    if ((ip_host & 0xFFFE0000u) == 0xC6120000u) return 0; /* 198.18.0.0/15 benchmark */
+    if ((ip_host & 0xFFFFFF00u) == 0xC6336400u) return 0; /* 198.51.100.0/24 TEST-NET-2 */
+    if ((ip_host & 0xFFFFFF00u) == 0xCB007100u) return 0; /* 203.0.113.0/24 TEST-NET-3 */
+    return 1;
+}
+
+static int is_allowed_remote_sa(const struct sockaddr *sa, int allow_private) {
+    if (!sa) return 0;
+    if (sa->sa_family == AF_INET) {
+        const struct sockaddr_in *sin = (const struct sockaddr_in *)sa;
+        return is_ipv4_allowed(ntohl(sin->sin_addr.s_addr), allow_private);
+    }
+    if (sa->sa_family == AF_INET6) {
+        const struct sockaddr_in6 *sin6 = (const struct sockaddr_in6 *)sa;
+        const uint8_t *b = sin6->sin6_addr.s6_addr;
+        if (IN6_IS_ADDR_UNSPECIFIED(&sin6->sin6_addr) || IN6_IS_ADDR_MULTICAST(&sin6->sin6_addr)) {
+            return 0;
+        }
+        if (IN6_IS_ADDR_V4MAPPED(&sin6->sin6_addr)) {
+            uint32_t v4 = ((uint32_t)b[12] << 24) | ((uint32_t)b[13] << 16) |
+                          ((uint32_t)b[14] << 8) | (uint32_t)b[15];
+            return is_ipv4_allowed(v4, allow_private);
+        }
+        /* Reject ::/96 IPv4-compatible addresses as well. */
+        int all_zero_96 = 1;
+        for (int i = 0; i < 12; ++i) {
+            if (b[i] != 0) {
+                all_zero_96 = 0;
+                break;
+            }
+        }
+        if (all_zero_96) return 0;
+        if (allow_private) return 1;
+        if (IN6_IS_ADDR_LOOPBACK(&sin6->sin6_addr)) return 0;
+        if (IN6_IS_ADDR_LINKLOCAL(&sin6->sin6_addr)) return 0;
+        if (IN6_IS_ADDR_SITELOCAL(&sin6->sin6_addr)) return 0;
+        if ((b[0] & 0xFE) == 0xFC) return 0; /* fc00::/7 ULA */
+        return 1;
+    }
+    return 0;
+}
+
+static int connect_host_validated(const char *host, const char *port, int allow_private, int timeout_ms) {
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+
+    struct addrinfo *res = NULL;
+    if (getaddrinfo(host, port, &hints, &res) != 0 || !res) return -1;
+
+    int out_fd = -1;
+    for (struct addrinfo *a = res; a != NULL; a = a->ai_next) {
+        if (!is_allowed_remote_sa(a->ai_addr, allow_private)) continue;
+
+        int fd = socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC, a->ai_protocol);
+        if (fd < 0) continue;
+        if (set_nonblock(fd, 1) != 0) {
+            close(fd);
+            continue;
+        }
+        int rc = connect(fd, a->ai_addr, a->ai_addrlen);
+        if (rc != 0 && errno != EINPROGRESS) {
+            close(fd);
+            continue;
+        }
+        if (rc != 0) {
+            struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+            int pr = poll(&pfd, 1, timeout_ms);
+            if (pr <= 0) {
+                close(fd);
+                continue;
+            }
+            int so_err = 0;
+            socklen_t slen = sizeof(so_err);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_err, &slen) != 0 || so_err != 0) {
+                close(fd);
+                continue;
+            }
+        }
+        set_nonblock(fd, 0);
+        out_fd = fd;
+        break;
+    }
+    freeaddrinfo(res);
+    return out_fd;
+}
+
+struct relay_fds {
     int a;
     int b;
+    int idle_timeout_ms;
+    atomic_int *slot_counter;
 };
 
-static void* scm_worker(void* arg) {
-    struct PairArgs* p = (struct PairArgs*)arg;
-    int a = p->a, b = p->b;
-    free(p);
-    relay_scm_pair(a, b);
-    return NULL;
-}
+static void relay_tcp_pair(int a, int b, int idle_timeout_ms) {
+    struct pollfd pfds[2];
+    int closed_a = 0, closed_b = 0;
+    char buf[16384];
 
-static void* tcp_worker(void* arg) {
-    struct PairArgs* p = (struct PairArgs*)arg;
-    int a = p->a, b = p->b;
-    free(p);
-    relay_tcp_pair(a, b);
-    return NULL;
-}
+    while (!atomic_load(&g_stop_all) && !(closed_a && closed_b)) {
+        nfds_t nf = 0;
+        if (!closed_a) {
+            pfds[nf].fd = a;
+            pfds[nf].events = POLLIN;
+            pfds[nf].revents = 0;
+            ++nf;
+        }
+        if (!closed_b) {
+            pfds[nf].fd = b;
+            pfds[nf].events = POLLIN;
+            pfds[nf].revents = 0;
+            ++nf;
+        }
+        if (nf == 0) break;
 
-static void spawn_detached(void* (*fn)(void*), void* arg) {
-    pthread_t th;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&th, &attr, fn, arg) != 0) {
-        free(arg);
-    }
-    pthread_attr_destroy(&attr);
-}
-
-// --- Service A: obs-vkcapture relay ($DIR/vkcapture.sock -> host @/com/obsproject/vkcapture) ---
-static void* vkcapture_server(void* unused) {
-    (void)unused;
-    char path[320];
-    snprintf(path, sizeof(path), "%s/vkcapture.sock", g_dir);
-    int srv = listen_unix_path(path);
-    if (srv < 0) return NULL;
-    for (;;) {
-        int cli = accept4(srv, NULL, NULL, SOCK_CLOEXEC);
-        if (cli < 0) {
+        int r = poll(pfds, nf, idle_timeout_ms);
+        if (r < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        int obs = connect_abstract_unix("/com/obsproject/vkcapture");
-        if (obs < 0) {
-            close(cli);
-            continue;
+        if (r == 0) break; /* idle timeout */
+
+        for (nfds_t i = 0; i < nf; ++i) {
+            int src = pfds[i].fd;
+            int dst = (src == a) ? b : a;
+            if (pfds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
+                ssize_t n = recv(src, buf, sizeof(buf), 0);
+                if (n <= 0) {
+                    if (n < 0 && errno == EINTR) continue;
+                    if (src == a) {
+                        closed_a = 1;
+                        shutdown(b, SHUT_WR);
+                    } else {
+                        closed_b = 1;
+                        shutdown(a, SHUT_WR);
+                    }
+                    continue;
+                }
+                if (write_all(dst, buf, (size_t)n) != 0) return;
+            }
         }
-        struct PairArgs* p = (struct PairArgs*)malloc(sizeof(struct PairArgs));
-        if (!p) {
-            close(cli);
-            close(obs);
-            continue;
-        }
-        p->a = cli;
-        p->b = obs;
-        spawn_detached(scm_worker, p);
     }
-    close(srv);
-    return NULL;
 }
 
-// --- Service B: HTTP/WS ballot relay (host 127.0.0.1:<port> -> $DIR/http-9091.sock) ---
-static void* http_server(void* arg) {
-    int port = (int)(intptr_t)arg;
-    int srv = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (srv < 0) return NULL;
-    int one = 1;
-    setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    struct sockaddr_in sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.sin_family = AF_INET;
-    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    sa.sin_port = htons((uint16_t)port);
-    if (bind(srv, (struct sockaddr*)&sa, sizeof(sa)) < 0 || listen(srv, 16) < 0) {
-        close(srv);
-        return NULL;
-    }
-    char path[320];
-    snprintf(path, sizeof(path), "%s/http-%d.sock", g_dir, port);
-    for (;;) {
-        int cli = accept4(srv, NULL, NULL, SOCK_CLOEXEC);
-        if (cli < 0) {
+/* ---- Service A: vkcapture SCM_RIGHTS FD relay ---- */
+static void relay_scm_pair(int a, int b) {
+    struct pollfd pfds[2];
+    char buf[8192];
+    char cbuf[CMSG_SPACE(sizeof(int) * 16)];
+
+    while (!atomic_load(&g_stop_all)) {
+        pfds[0].fd = a;
+        pfds[0].events = POLLIN;
+        pfds[0].revents = 0;
+        pfds[1].fd = b;
+        pfds[1].events = POLLIN;
+        pfds[1].revents = 0;
+        int r = poll(pfds, 2, -1);
+        if (r < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        int game = connect_unix_path(path);
-        if (game < 0) {
-            close(cli);
-            continue;
+        for (int i = 0; i < 2; ++i) {
+            int src = (i == 0) ? a : b;
+            int dst = (i == 0) ? b : a;
+            if (!(pfds[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+
+            struct iovec iov = {.iov_base = buf, .iov_len = sizeof(buf)};
+            struct msghdr msg;
+            memset(&msg, 0, sizeof(msg));
+            msg.msg_iov = &iov;
+            msg.msg_iovlen = 1;
+            msg.msg_control = cbuf;
+            msg.msg_controllen = sizeof(cbuf);
+
+            ssize_t n = recvmsg(src, &msg, MSG_CMSG_CLOEXEC);
+            if (n <= 0) {
+                if (n < 0 && errno == EINTR) continue;
+                return;
+            }
+
+            int send_fds[16];
+            int send_fd_count = 0;
+            for (struct cmsghdr *cm = CMSG_FIRSTHDR(&msg); cm; cm = CMSG_NXTHDR(&msg, cm)) {
+                if (cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS) {
+                    int cnt = (int)((cm->cmsg_len - CMSG_LEN(0)) / sizeof(int));
+                    int *p = (int *)CMSG_DATA(cm);
+                    for (int k = 0; k < cnt && send_fd_count < 16; ++k) {
+                        send_fds[send_fd_count++] = p[k];
+                    }
+                }
+            }
+
+            char out_cbuf[CMSG_SPACE(sizeof(int) * 16)];
+            struct iovec oiov = {.iov_base = buf, .iov_len = (size_t)n};
+            struct msghdr omsg;
+            memset(&omsg, 0, sizeof(omsg));
+            omsg.msg_iov = &oiov;
+            omsg.msg_iovlen = 1;
+            if (send_fd_count > 0) {
+                size_t fsz = (size_t)send_fd_count * sizeof(int);
+                omsg.msg_control = out_cbuf;
+                omsg.msg_controllen = CMSG_SPACE(fsz);
+                memset(out_cbuf, 0, omsg.msg_controllen);
+                struct cmsghdr *ocm = CMSG_FIRSTHDR(&omsg);
+                ocm->cmsg_level = SOL_SOCKET;
+                ocm->cmsg_type = SCM_RIGHTS;
+                ocm->cmsg_len = CMSG_LEN(fsz);
+                memcpy(CMSG_DATA(ocm), send_fds, fsz);
+            }
+            ssize_t sn = sendmsg(dst, &omsg, MSG_NOSIGNAL);
+            for (int k = 0; k < send_fd_count; ++k) close(send_fds[k]);
+            if (sn <= 0) return;
         }
-        struct PairArgs* p = (struct PairArgs*)malloc(sizeof(struct PairArgs));
-        if (!p) {
-            close(cli);
-            close(game);
-            continue;
-        }
-        p->a = cli;
-        p->b = game;
-        spawn_detached(tcp_worker, p);
     }
-    close(srv);
+}
+
+static void *vkcapture_worker(void *arg) {
+    struct relay_fds *r = (struct relay_fds *)arg;
+    relay_scm_pair(r->a, r->b);
+    close(r->a);
+    close(r->b);
+    free(r);
+    release_slot(&g_active_vk);
     return NULL;
 }
 
-// --- Service C: Twitch IRC relay ($DIR/twitch.sock -> irc.chat.twitch.tv:6667) ---
-static void* twitch_connect_worker(void* arg) {
-    int cli = (int)(intptr_t)arg;
-    struct addrinfo hints;
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    struct addrinfo* res = NULL;
-    if (getaddrinfo("irc.chat.twitch.tv", "6667", &hints, &res) != 0 || !res) {
-        close(cli);
-        return NULL;
-    }
-    int upstream = -1;
-    for (struct addrinfo* a = res; a; a = a->ai_next) {
-        int s = socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC, a->ai_protocol);
-        if (s < 0) continue;
-        if (connect(s, a->ai_addr, a->ai_addrlen) == 0) {
-            upstream = s;
-            break;
-        }
-        close(s);
-    }
-    freeaddrinfo(res);
-    if (upstream < 0) {
-        close(cli);
-        return NULL;
-    }
-    relay_tcp_pair(cli, upstream);
-    return NULL;
-}
+static void *vkcapture_server(void *arg) {
+    struct svc_ctrl *svc = (struct svc_ctrl *)arg;
+    char spath[300];
+    sock_path(spath, sizeof(spath), "vkcapture.sock");
+    int lfd = listen_unix_path(spath, 8);
+    if (lfd < 0) return NULL;
 
-static void* twitch_server(void* unused) {
-    (void)unused;
-    char path[320];
-    snprintf(path, sizeof(path), "%s/twitch.sock", g_dir);
-    int srv = listen_unix_path(path);
-    if (srv < 0) return NULL;
-    for (;;) {
-        int cli = accept4(srv, NULL, NULL, SOCK_CLOEXEC);
-        if (cli < 0) {
+    int stop_fd = svc->stop_pipe[0];
+    while (!atomic_load(&g_stop_all)) {
+        struct pollfd pfds[2] = {
+            {.fd = lfd, .events = POLLIN},
+            {.fd = stop_fd, .events = POLLIN},
+        };
+        int pr = poll(pfds, 2, -1);
+        if (pr < 0) {
             if (errno == EINTR) continue;
             break;
+        }
+        if (pfds[1].revents) break;
+        if (!(pfds[0].revents & POLLIN)) continue;
+
+        int cfd = accept4(lfd, NULL, NULL, SOCK_CLOEXEC);
+        if (cfd < 0) continue;
+        if (!peer_uid_matches(cfd) || !try_acquire_slot(&g_active_vk, MAX_VK_CONNS)) {
+            close(cfd);
+            continue;
+        }
+        int host_fd = connect_abstract_unix("/com/obsproject/vkcapture");
+        if (host_fd < 0) {
+            close(cfd);
+            release_slot(&g_active_vk);
+            continue;
+        }
+        struct relay_fds *r = (struct relay_fds *)malloc(sizeof(*r));
+        if (!r) {
+            close(cfd);
+            close(host_fd);
+            release_slot(&g_active_vk);
+            continue;
+        }
+        r->a = cfd;
+        r->b = host_fd;
+        r->idle_timeout_ms = -1;
+        r->slot_counter = &g_active_vk;
+        pthread_t th;
+        if (pthread_create(&th, NULL, vkcapture_worker, r) == 0) pthread_detach(th);
+        else {
+            close(cfd);
+            close(host_fd);
+            free(r);
+            release_slot(&g_active_vk);
+        }
+    }
+    close(lfd);
+    unlink(spath);
+    return NULL;
+}
+
+/* ---- Generic relay worker (HTTP + Twitch) ---- */
+static void *tcp_relay_worker(void *arg) {
+    struct relay_fds *r = (struct relay_fds *)arg;
+    relay_tcp_pair(r->a, r->b, r->idle_timeout_ms);
+    close(r->a);
+    close(r->b);
+    atomic_int *slot = r->slot_counter;
+    free(r);
+    release_slot(slot);
+    return NULL;
+}
+
+/* ---- Service B: Host 127.0.0.1:<port> fallback HTTP/WebSocket relay (single configured port) ---- */
+static void *http_server(void *arg) {
+    struct svc_ctrl *svc = (struct svc_ctrl *)arg;
+    uint16_t port = (uint16_t)svc->param;
+    if (port < 1024) return NULL;
+
+    int lfd = listen_host_loopback(port);
+    if (lfd < 0) return NULL;
+
+    char relay_sock[300];
+    sock_path(relay_sock, sizeof(relay_sock), "http-relay.sock");
+
+    int stop_fd = svc->stop_pipe[0];
+    while (!atomic_load(&g_stop_all)) {
+        struct pollfd pfds[2] = {
+            {.fd = lfd, .events = POLLIN},
+            {.fd = stop_fd, .events = POLLIN},
+        };
+        int pr = poll(pfds, 2, -1);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pfds[1].revents) break;
+        if (!(pfds[0].revents & POLLIN)) continue;
+
+        int host_client = accept4(lfd, NULL, NULL, SOCK_CLOEXEC);
+        if (host_client < 0) continue;
+        if (!try_acquire_slot(&g_active_http, MAX_HTTP_CONNS)) {
+            close(host_client);
+            continue;
+        }
+        int game_fd = connect_unix_path(relay_sock);
+        if (game_fd < 0) {
+            close(host_client);
+            release_slot(&g_active_http);
+            continue;
+        }
+        struct relay_fds *r = (struct relay_fds *)malloc(sizeof(*r));
+        if (!r) {
+            close(host_client);
+            close(game_fd);
+            release_slot(&g_active_http);
+            continue;
+        }
+        r->a = host_client;
+        r->b = game_fd;
+        r->idle_timeout_ms = HTTP_IDLE_TIMEOUT_MS;
+        r->slot_counter = &g_active_http;
+        pthread_t th;
+        if (pthread_create(&th, NULL, tcp_relay_worker, r) == 0) pthread_detach(th);
+        else {
+            close(host_client);
+            close(game_fd);
+            free(r);
+            release_slot(&g_active_http);
+        }
+    }
+    close(lfd);
+    return NULL;
+}
+
+/* ---- Service C: Twitch IRC relay (strictly irc.chat.twitch.tv:6667, public IPs only) ---- */
+static void *twitch_connect_worker(void *arg) {
+    int cfd = (int)(intptr_t)arg;
+    int tw = connect_host_validated("irc.chat.twitch.tv", "6667", 0, CONNECT_TIMEOUT_MS);
+    if (tw < 0) {
+        close(cfd);
+        release_slot(&g_active_twitch);
+        return NULL;
+    }
+    relay_tcp_pair(cfd, tw, TWITCH_IDLE_TIMEOUT_MS);
+    close(cfd);
+    close(tw);
+    release_slot(&g_active_twitch);
+    return NULL;
+}
+
+static void *twitch_server(void *arg) {
+    struct svc_ctrl *svc = (struct svc_ctrl *)arg;
+    char spath[300];
+    sock_path(spath, sizeof(spath), "twitch.sock");
+    int lfd = listen_unix_path(spath, 8);
+    if (lfd < 0) return NULL;
+
+    int stop_fd = svc->stop_pipe[0];
+    while (!atomic_load(&g_stop_all)) {
+        struct pollfd pfds[2] = {
+            {.fd = lfd, .events = POLLIN},
+            {.fd = stop_fd, .events = POLLIN},
+        };
+        int pr = poll(pfds, 2, -1);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pfds[1].revents) break;
+        if (!(pfds[0].revents & POLLIN)) continue;
+
+        int cfd = accept4(lfd, NULL, NULL, SOCK_CLOEXEC);
+        if (cfd < 0) continue;
+        if (!peer_uid_matches(cfd) || !try_acquire_slot(&g_active_twitch, MAX_TWITCH_CONNS)) {
+            close(cfd);
+            continue;
         }
         pthread_t th;
-        pthread_attr_t attr;
-        pthread_attr_init(&attr);
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&th, &attr, twitch_connect_worker, (void*)(intptr_t)cli) != 0) {
-            close(cli);
+        if (pthread_create(&th, NULL, twitch_connect_worker, (void *)(intptr_t)cfd) == 0) {
+            pthread_detach(th);
+        } else {
+            close(cfd);
+            release_slot(&g_active_twitch);
         }
-        pthread_attr_destroy(&attr);
     }
-    close(srv);
+    close(lfd);
+    unlink(spath);
     return NULL;
 }
 
-// --- Service D: Outbound HTTP CONNECT proxy ($DIR/proxy.sock -> host TCP connect) ---
-static void send_http_err(int cli, const char* status) {
-    char msg[128];
-    int n = snprintf(msg, sizeof(msg), "HTTP/1.1 %s\r\nConnection: close\r\n\r\n", status);
-    if (n > 0) send(cli, msg, (size_t)n, MSG_NOSIGNAL);
-    close(cli);
+/* ---- Service D: Strictly allowlisted HTTP CONNECT proxy (over $DIR/proxy.sock ONLY) ---- */
+static int host_has_suffix_ci(const char *host, const char *suffix) {
+    size_t hl = strlen(host), sl = strlen(suffix);
+    if (hl < sl) return 0;
+    return strcasecmp(host + (hl - sl), suffix) == 0;
 }
 
-static void* proxy_connect_worker(void* arg) {
-    int cli = (int)(intptr_t)arg;
-    char req[4096];
-    size_t used = 0;
-    char* header_end = NULL;
-    struct pollfd pfd;
-    pfd.fd = cli;
-    pfd.events = POLLIN;
+static int host_is_explicit_private(const char *host) {
+    struct in_addr v4;
+    struct in6_addr v6;
+    if (inet_pton(AF_INET, host, &v4) == 1) return 1;
+    if (inet_pton(AF_INET6, host, &v6) == 1) return 1;
+    if (strcasecmp(host, "localhost") == 0) return 1;
+    if (host_has_suffix_ci(host, ".localhost") || host_has_suffix_ci(host, ".local") ||
+        host_has_suffix_ci(host, ".lan") || host_has_suffix_ci(host, ".home") ||
+        host_has_suffix_ci(host, ".internal")) {
+        return 1;
+    }
+    if (!strchr(host, '.')) return 1; /* single-label LAN host */
+    return 0;
+}
 
-    while (used < sizeof(req) - 1) {
-        int pr = poll(&pfd, 1, 5000);
+static int allow_proxy_target(const char *host, uint16_t port, int *out_allow_private) {
+    if (!host || !host[0] || strlen(host) >= 255 || port == 0) return 0;
+    for (const char *p = host; *p; ++p) {
+        unsigned char c = (unsigned char)*p;
+        if (c <= 32 || c >= 127 || c == '/' || c == '\\' || c == '@') return 0;
+    }
+
+    int ok = 0;
+    int priv = 0;
+    pthread_mutex_lock(&g_cfg_mx);
+    if (g_allow_github && port == 443 &&
+        (strcasecmp(host, "api.github.com") == 0 || strcasecmp(host, "raw.githubusercontent.com") == 0)) {
+        ok = 1;
+        priv = 0;
+    } else if (g_owncast_port != 0 && g_owncast_host[0] != '\0' && port == g_owncast_port &&
+               strcasecmp(host, g_owncast_host) == 0) {
+        ok = 1;
+        priv = g_owncast_allow_private;
+    }
+    pthread_mutex_unlock(&g_cfg_mx);
+    if (ok && out_allow_private) *out_allow_private = priv;
+    return ok;
+}
+
+static int parse_connect_host_port(const char *target, char *host_out, size_t host_cap, uint16_t *port_out) {
+    if (!target || !target[0]) return 0;
+    const char *port_sep = NULL;
+    if (target[0] == '[') {
+        const char *rb = strchr(target + 1, ']');
+        if (!rb || rb[1] != ':') return 0;
+        size_t hlen = (size_t)(rb - (target + 1));
+        if (hlen == 0 || hlen >= host_cap) return 0;
+        memcpy(host_out, target + 1, hlen);
+        host_out[hlen] = '\0';
+        port_sep = rb + 1;
+    } else {
+        const char *c1 = strchr(target, ':');
+        if (!c1 || strchr(c1 + 1, ':') != NULL) return 0;
+        size_t hlen = (size_t)(c1 - target);
+        if (hlen == 0 || hlen >= host_cap) return 0;
+        memcpy(host_out, target, hlen);
+        host_out[hlen] = '\0';
+        port_sep = c1;
+    }
+    if (!port_sep || port_sep[0] != ':' || !isdigit((unsigned char)port_sep[1])) return 0;
+    char *end = NULL;
+    long p = strtol(port_sep + 1, &end, 10);
+    if (!end || *end != '\0' || p < 1 || p > 65535) return 0;
+    *port_out = (uint16_t)p;
+    return 1;
+}
+
+static void *proxy_connect_worker(void *arg) {
+    int cfd = (int)(intptr_t)arg;
+    char buf[4096];
+    size_t len = 0;
+    char *hdr_end = NULL;
+
+    while (len + 1 < sizeof(buf)) {
+        struct pollfd pfd = {.fd = cfd, .events = POLLIN};
+        int pr = poll(&pfd, 1, CONNECT_TIMEOUT_MS);
         if (pr <= 0) {
             if (pr < 0 && errno == EINTR) continue;
-            close(cli);
-            return NULL;
+            goto fail;
         }
-        ssize_t n = recv(cli, req + used, sizeof(req) - 1 - used, 0);
-        if (n <= 0) {
-            if (n < 0 && errno == EINTR) continue;
-            close(cli);
-            return NULL;
-        }
-        used += (size_t)n;
-        req[used] = '\0';
-        header_end = strstr(req, "\r\n\r\n");
-        if (header_end) break;
+        ssize_t n = recv(cfd, buf + len, sizeof(buf) - 1 - len, 0);
+        if (n <= 0) goto fail;
+        len += (size_t)n;
+        buf[len] = '\0';
+        hdr_end = strstr(buf, "\r\n\r\n");
+        if (hdr_end) break;
     }
-    if (!header_end) {
-        send_http_err(cli, "400 Bad Request");
-        return NULL;
-    }
+    if (!hdr_end) goto fail;
 
-    if (strncmp(req, "CONNECT ", 8) != 0) {
-        send_http_err(cli, "405 Method Not Allowed");
-        return NULL;
+    if (strncasecmp(buf, "CONNECT ", 8) != 0) {
+        static const char bad[] = "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        write_all(cfd, bad, sizeof(bad) - 1);
+        goto fail;
     }
-    const char* tstart = req + 8;
-    const char* tend = strchr(tstart, ' ');
-    const char* line_end = strstr(req, "\r\n");
-    if (!tend || !line_end || tend > line_end || tend == tstart || (size_t)(tend - tstart) >= 300) {
-        send_http_err(cli, "400 Bad Request");
-        return NULL;
-    }
-    char target[304];
-    size_t tlen = (size_t)(tend - tstart);
-    memcpy(target, tstart, tlen);
-    target[tlen] = '\0';
+    char *sp = strchr(buf + 8, ' ');
+    char *eol = strstr(buf + 8, "\r\n");
+    if (!sp || !eol || sp > eol) goto fail;
+    *sp = '\0';
 
     char host[256];
-    char port[16];
-    if (target[0] == '[') {
-        const char* rb = strstr(target, "]:");
-        if (!rb || rb == target + 1 || (size_t)(rb - (target + 1)) >= sizeof(host)) {
-            send_http_err(cli, "400 Bad Request");
-            return NULL;
-        }
-        size_t hlen = (size_t)(rb - (target + 1));
-        memcpy(host, target + 1, hlen);
-        host[hlen] = '\0';
-        snprintf(port, sizeof(port), "%s", rb + 2);
-    } else {
-        const char* colon = strrchr(target, ':');
-        if (!colon || colon == target || (size_t)(colon - target) >= sizeof(host)) {
-            send_http_err(cli, "400 Bad Request");
-            return NULL;
-        }
-        size_t hlen = (size_t)(colon - target);
-        memcpy(host, target, hlen);
-        host[hlen] = '\0';
-        snprintf(port, sizeof(port), "%s", colon + 1);
+    uint16_t port = 0;
+    if (!parse_connect_host_port(buf + 8, host, sizeof(host), &port)) {
+        static const char bad[] = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        write_all(cfd, bad, sizeof(bad) - 1);
+        goto fail;
     }
 
-    if (!port[0]) {
-        send_http_err(cli, "400 Bad Request");
-        return NULL;
+    int allow_private = 0;
+    if (!allow_proxy_target(host, port, &allow_private)) {
+        static const char deny[] = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        write_all(cfd, deny, sizeof(deny) - 1);
+        goto fail;
     }
-    for (const char* p = port; *p; ++p) {
-        if (*p < '0' || *p > '9') {
-            send_http_err(cli, "400 Bad Request");
-            return NULL;
+
+    char port_str[16];
+    snprintf(port_str, sizeof(port_str), "%u", (unsigned)port);
+    int remote = connect_host_validated(host, port_str, allow_private, CONNECT_TIMEOUT_MS);
+    if (remote < 0) {
+        static const char gw[] = "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        write_all(cfd, gw, sizeof(gw) - 1);
+        goto fail;
+    }
+
+    static const char ok_reply[] = "HTTP/1.1 200 Connection Established\r\n\r\n";
+    if (write_all(cfd, ok_reply, sizeof(ok_reply) - 1) != 0) {
+        close(remote);
+        goto fail;
+    }
+    size_t consumed = (size_t)((hdr_end + 4) - buf);
+    if (len > consumed) {
+        if (write_all(remote, buf + consumed, len - consumed) != 0) {
+            close(remote);
+            goto fail;
         }
     }
-    long pnum = strtol(port, NULL, 10);
-    if (pnum < 1 || pnum > 65535) {
-        send_http_err(cli, "400 Bad Request");
-        return NULL;
-    }
 
-    struct addrinfo hints;
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    struct addrinfo* res = NULL;
-    if (getaddrinfo(host, port, &hints, &res) != 0 || !res) {
-        send_http_err(cli, "502 Bad Gateway");
-        return NULL;
-    }
-
-    int upstream = -1;
-    for (struct addrinfo* a = res; a; a = a->ai_next) {
-        int s = socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC, a->ai_protocol);
-        if (s < 0) continue;
-        if (connect(s, a->ai_addr, a->ai_addrlen) == 0) {
-            upstream = s;
-            break;
-        }
-        close(s);
-    }
-    freeaddrinfo(res);
-    if (upstream < 0) {
-        send_http_err(cli, "502 Bad Gateway");
-        return NULL;
-    }
-
-    const char* ok = "HTTP/1.1 200 Connection Established\r\n\r\n";
-    size_t ok_len = strlen(ok);
-    size_t sent = 0;
-    while (sent < ok_len) {
-        ssize_t r = send(cli, ok + sent, ok_len - sent, MSG_NOSIGNAL);
-        if (r <= 0) {
-            if (r < 0 && errno == EINTR) continue;
-            close(cli);
-            close(upstream);
-            return NULL;
-        }
-        sent += (size_t)r;
-    }
-
-    const char* extra = header_end + 4;
-    size_t extra_len = used - (size_t)(extra - req);
-    size_t esent = 0;
-    while (esent < extra_len) {
-        ssize_t r = send(upstream, extra + esent, extra_len - esent, MSG_NOSIGNAL);
-        if (r <= 0) {
-            if (r < 0 && errno == EINTR) continue;
-            close(cli);
-            close(upstream);
-            return NULL;
-        }
-        esent += (size_t)r;
-    }
-
-    relay_tcp_pair(cli, upstream);
+    relay_tcp_pair(cfd, remote, PROXY_IDLE_TIMEOUT_MS);
+    close(remote);
+fail:
+    close(cfd);
+    release_slot(&g_active_proxy);
     return NULL;
 }
 
-static void* proxy_server(void* unused) {
-    (void)unused;
-    char path[320];
-    snprintf(path, sizeof(path), "%s/proxy.sock", g_dir);
-    int srv = listen_unix_path(path);
-    if (srv < 0) return NULL;
-    for (;;) {
-        int cli = accept4(srv, NULL, NULL, SOCK_CLOEXEC);
-        if (cli < 0) {
+static void *proxy_server(void *arg) {
+    struct svc_ctrl *svc = (struct svc_ctrl *)arg;
+    char spath[300];
+    sock_path(spath, sizeof(spath), "proxy.sock");
+    int lfd = listen_unix_path(spath, 16);
+    if (lfd < 0) return NULL;
+
+    int stop_fd = svc->stop_pipe[0];
+    while (!atomic_load(&g_stop_all)) {
+        struct pollfd pfds[2] = {
+            {.fd = lfd, .events = POLLIN},
+            {.fd = stop_fd, .events = POLLIN},
+        };
+        int pr = poll(pfds, 2, -1);
+        if (pr < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        pthread_t th;
-        pthread_attr_t attr;
-        pthread_attr_init(&attr);
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&th, &attr, proxy_connect_worker, (void*)(intptr_t)cli) != 0) {
-            close(cli);
+        if (pfds[1].revents) break;
+        if (!(pfds[0].revents & POLLIN)) continue;
+
+        int cfd = accept4(lfd, NULL, NULL, SOCK_CLOEXEC);
+        if (cfd < 0) continue;
+        if (!peer_uid_matches(cfd) || !try_acquire_slot(&g_active_proxy, MAX_PROXY_CONNS)) {
+            close(cfd);
+            continue;
         }
-        pthread_attr_destroy(&attr);
+        pthread_t th;
+        if (pthread_create(&th, NULL, proxy_connect_worker, (void *)(intptr_t)cfd) == 0) {
+            pthread_detach(th);
+        } else {
+            close(cfd);
+            release_slot(&g_active_proxy);
+        }
     }
-    close(srv);
+    close(lfd);
+    unlink(spath);
     return NULL;
 }
 
-int main(int argc, char** argv) {
-    signal(SIGPIPE, SIG_IGN);
-    if (argc < 2 || !argv[1][0]) return 1;
-    snprintf(g_dir, sizeof(g_dir), "%s", argv[1]);
-    mkdir(g_dir, 0700);
+/* ---- Dynamic service controller ---- */
+static void svc_stop(struct svc_ctrl *svc) {
+    pthread_mutex_lock(&svc->mx);
+    if (svc->running) {
+        if (svc->stop_pipe[1] >= 0) {
+            char x = 1;
+            ssize_t ignored = write(svc->stop_pipe[1], &x, 1);
+            (void)ignored;
+        }
+        pthread_t tid = svc->tid;
+        pthread_mutex_unlock(&svc->mx);
+        pthread_join(tid, NULL);
+        pthread_mutex_lock(&svc->mx);
+        svc->running = 0;
+        if (svc->stop_pipe[0] >= 0) {
+            close(svc->stop_pipe[0]);
+            svc->stop_pipe[0] = -1;
+        }
+        if (svc->stop_pipe[1] >= 0) {
+            close(svc->stop_pipe[1]);
+            svc->stop_pipe[1] = -1;
+        }
+    }
+    pthread_mutex_unlock(&svc->mx);
+}
 
-    pthread_t th_vk, th_tw, th_px, th_h1, th_h2, th_h3;
-    pthread_create(&th_vk, NULL, vkcapture_server, NULL);
-    pthread_create(&th_tw, NULL, twitch_server, NULL);
-    pthread_create(&th_px, NULL, proxy_server, NULL);
-    pthread_create(&th_h1, NULL, http_server, (void*)(intptr_t)9091);
-    pthread_create(&th_h2, NULL, http_server, (void*)(intptr_t)9092);
-    pthread_create(&th_h3, NULL, http_server, (void*)(intptr_t)9093);
+static int svc_ensure(struct svc_ctrl *svc, int want, int param, void *(*fn)(void *)) {
+    pthread_mutex_lock(&svc->mx);
+    if (!want || (svc->running && svc->param != param)) {
+        if (svc->running) {
+            if (svc->stop_pipe[1] >= 0) {
+                char x = 1;
+                ssize_t ignored = write(svc->stop_pipe[1], &x, 1);
+                (void)ignored;
+            }
+            pthread_t tid = svc->tid;
+            pthread_mutex_unlock(&svc->mx);
+            pthread_join(tid, NULL);
+            pthread_mutex_lock(&svc->mx);
+            svc->running = 0;
+            if (svc->stop_pipe[0] >= 0) {
+                close(svc->stop_pipe[0]);
+                svc->stop_pipe[0] = -1;
+            }
+            if (svc->stop_pipe[1] >= 0) {
+                close(svc->stop_pipe[1]);
+                svc->stop_pipe[1] = -1;
+            }
+        }
+    }
+    int ok = 1;
+    if (want && !svc->running && !atomic_load(&g_stop_all)) {
+        if (pipe2(svc->stop_pipe, O_CLOEXEC) != 0) {
+            ok = 0;
+        } else {
+            svc->param = param;
+            if (pthread_create(&svc->tid, NULL, fn, svc) == 0) {
+                svc->running = 1;
+            } else {
+                close(svc->stop_pipe[0]);
+                close(svc->stop_pipe[1]);
+                svc->stop_pipe[0] = svc->stop_pipe[1] = -1;
+                ok = 0;
+            }
+        }
+    }
+    pthread_mutex_unlock(&svc->mx);
+    return ok;
+}
 
-    // Block until keepalive pipe (stdin) closes when PengVIn exits.
-    char buf[64];
-    for (;;) {
-        ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
-        if (n == 0) break;
-        if (n < 0 && errno != EINTR) break;
+static void handle_ctrl_cmd(const char *line, char *reply, size_t rcap) {
+    char cmd[32] = {0};
+    char arg1[256] = {0};
+    char arg2[256] = {0};
+    long a0 = 0;
+
+    if (sscanf(line, "VKCAPTURE %ld", &a0) == 1) {
+        svc_ensure(&g_svc_vk, a0 != 0, 1, vkcapture_server);
+        snprintf(reply, rcap, "OK\n");
+    } else if (sscanf(line, "TWITCH %ld", &a0) == 1) {
+        svc_ensure(&g_svc_tw, a0 != 0, 1, twitch_server);
+        snprintf(reply, rcap, "OK\n");
+    } else if (sscanf(line, "HTTP %ld", &a0) == 1) {
+        if (a0 <= 0) {
+            svc_stop(&g_svc_ht);
+            snprintf(reply, rcap, "OK\n");
+        } else if (a0 >= 1024 && a0 <= 65535) {
+            svc_ensure(&g_svc_ht, 1, (int)a0, http_server);
+            snprintf(reply, rcap, "OK\n");
+        } else {
+            snprintf(reply, rcap, "ERR\n");
+        }
+    } else if (sscanf(line, "PROXY %ld %255s %255s", &a0, arg1, arg2) == 3) {
+        char *end = NULL;
+        long oport = strtol(arg2, &end, 10);
+        int has_oc = (strcmp(arg1, "-") != 0 && oport >= 1 && oport <= 65535 && end && *end == '\0');
+        pthread_mutex_lock(&g_cfg_mx);
+        g_allow_github = (a0 != 0);
+        if (has_oc) {
+            snprintf(g_owncast_host, sizeof(g_owncast_host), "%s", arg1);
+            g_owncast_port = (uint16_t)oport;
+            g_owncast_allow_private = host_is_explicit_private(g_owncast_host);
+        } else {
+            g_owncast_host[0] = '\0';
+            g_owncast_port = 0;
+            g_owncast_allow_private = 0;
+        }
+        pthread_mutex_unlock(&g_cfg_mx);
+        svc_ensure(&g_svc_px, (a0 != 0) || has_oc, 1, proxy_server);
+        snprintf(reply, rcap, "OK\n");
+    } else {
+        (void)cmd;
+        snprintf(reply, rcap, "ERR\n");
+    }
+}
+
+static void *ctrl_server(void *arg) {
+    (void)arg;
+    char spath[300];
+    sock_path(spath, sizeof(spath), "ctrl.sock");
+    int lfd = listen_unix_path(spath, 8);
+    if (lfd < 0) return NULL;
+
+    while (!atomic_load(&g_stop_all)) {
+        struct pollfd pfd = {.fd = lfd, .events = POLLIN};
+        int pr = poll(&pfd, 1, 250);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pr == 0 || !(pfd.revents & POLLIN)) continue;
+
+        int cfd = accept4(lfd, NULL, NULL, SOCK_CLOEXEC);
+        if (cfd < 0) continue;
+        if (!peer_uid_matches(cfd)) {
+            close(cfd);
+            continue;
+        }
+
+        char buf[640];
+        size_t len = 0;
+        while (len + 1 < sizeof(buf)) {
+            struct pollfd cpfd = {.fd = cfd, .events = POLLIN};
+            if (poll(&cpfd, 1, CTRL_IO_TIMEOUT_MS) <= 0) break;
+            ssize_t n = recv(cfd, buf + len, sizeof(buf) - 1 - len, 0);
+            if (n <= 0) break;
+            len += (size_t)n;
+            if (memchr(buf, '\n', len) != NULL) break;
+        }
+        buf[len] = '\0';
+        char *nl = strpbrk(buf, "\r\n");
+        if (nl) *nl = '\0';
+        char reply[32] = "ERR\n";
+        if (buf[0]) handle_ctrl_cmd(buf, reply, sizeof(reply));
+        write_all(cfd, reply, strlen(reply));
+        close(cfd);
+    }
+    close(lfd);
+    unlink(spath);
+    return NULL;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2 || strlen(argv[1]) >= sizeof(g_dir) - 32) return 2;
+    int start_vk = 0;
+    for (int i = 2; i < argc; ++i) {
+        if (strcmp(argv[i], "--vkcapture") == 0) start_vk = 1;
     }
 
-    char path[320];
-    snprintf(path, sizeof(path), "%s/vkcapture.sock", g_dir);
-    unlink(path);
-    snprintf(path, sizeof(path), "%s/twitch.sock", g_dir);
-    unlink(path);
-    snprintf(path, sizeof(path), "%s/proxy.sock", g_dir);
-    unlink(path);
+    umask(0077);
+    signal(SIGPIPE, SIG_IGN);
+    snprintf(g_dir, sizeof(g_dir), "%s", argv[1]);
+    if (!verify_private_dir(g_dir)) return 3;
+
+    pthread_t ctrl_tid;
+    if (pthread_create(&ctrl_tid, NULL, ctrl_server, NULL) != 0) return 4;
+    if (start_vk) svc_ensure(&g_svc_vk, 1, 1, vkcapture_server);
+
+    char tmp[64];
+    for (;;) {
+        ssize_t n = read(STDIN_FILENO, tmp, sizeof(tmp));
+        if (n == 0) break;
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) break;
+    }
+
+    atomic_store(&g_stop_all, 1);
+    svc_stop(&g_svc_vk);
+    svc_stop(&g_svc_tw);
+    svc_stop(&g_svc_ht);
+    svc_stop(&g_svc_px);
+    pthread_join(ctrl_tid, NULL);
     _exit(0);
 }

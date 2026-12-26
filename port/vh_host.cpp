@@ -12,11 +12,14 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <errno.h>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -1711,6 +1714,97 @@ extern "C" void vh_host_tick() {
     if (uint32_t ownerBlock = inputOwnersBlock()) {
         blockGameInput(ownerBlock);
     }
+}
+
+extern "C" int vh_host_listen_loopback(uint16_t port, uint32_t backlog, uint16_t* out_port) {
+    if (g_shutting_down.load(std::memory_order_acquire)) return -ECANCELED;
+    const auto* h = g_host.load(std::memory_order_acquire);
+    if (!h || h->size < offsetof(pengvin_host_api_t, net) + sizeof(h->net) || !h->net.listen_host_loopback) {
+        return -ENOSYS;
+    }
+    return h->net.listen_host_loopback(h->ctx, port, backlog, out_port);
+}
+
+extern "C" int vh_host_http_get(const char* url, const char* headers, uint32_t timeout_ms, uint64_t body_cap,
+                                uint32_t* out_status, char** out_body, size_t* out_len) {
+    if (out_status) *out_status = 0;
+    if (out_body) *out_body = nullptr;
+    if (out_len) *out_len = 0;
+    if (!url || !url[0]) return -EINVAL;
+    if (g_shutting_down.load(std::memory_order_acquire)) return -ECANCELED;
+    const auto* h = g_host.load(std::memory_order_acquire);
+    if (!h || h->size < offsetof(pengvin_host_api_t, http) + sizeof(h->http) || !h->http.get) {
+        return -ENOSYS;
+    }
+
+    struct WaitCtx {
+        std::mutex mx;
+        std::condition_variable cv;
+        bool done = false;
+        int32_t error = 0;
+        uint32_t status = 0;
+        uint32_t flags = 0;
+        std::string body;
+    } ctx;
+
+    auto doneCb = [](uintptr_t user, int64_t /*handle*/, const pengvin_http_answer_t* ans) {
+        auto* w = reinterpret_cast<WaitCtx*>(user);
+        std::lock_guard<std::mutex> lk(w->mx);
+        if (ans) {
+            w->error = ans->error;
+            w->status = ans->status;
+            w->flags = ans->flags;
+            if (ans->body && ans->len > 0) {
+                w->body.assign(reinterpret_cast<const char*>(ans->body), size_t(ans->len));
+            }
+        } else {
+            w->error = -EIO;
+        }
+        w->done = true;
+        w->cv.notify_all();
+    };
+
+    const uint32_t clampedTimeout = std::max<uint32_t>(1u, std::min<uint32_t>(timeout_ms, PENGVIN_HTTP_MOST_TIMEOUT_MS));
+    const uint64_t clampedCap = std::max<uint64_t>(1u, std::min<uint64_t>(body_cap, PENGVIN_HTTP_MOST_BODY));
+
+    pengvin_http_get_t req{};
+    req.size = sizeof(req);
+    req.timeout_ms = clampedTimeout;
+    req.connect_timeout_ms = std::min<uint32_t>(clampedTimeout, 10000u);
+    req.url = pengvin_utf8_t{reinterpret_cast<const uint8_t*>(url), strlen(url)};
+    if (headers && headers[0]) {
+        req.headers = pengvin_utf8_t{reinterpret_cast<const uint8_t*>(headers), strlen(headers)};
+    }
+    req.body_cap = clampedCap;
+    req.done = doneCb;
+    req.user = reinterpret_cast<uintptr_t>(&ctx);
+
+    const int64_t handle = h->http.get(h->ctx, &req);
+    if (handle <= 0) return int(handle);
+
+    std::unique_lock<std::mutex> lk(ctx.mx);
+    while (!ctx.done && !g_shutting_down.load(std::memory_order_acquire)) {
+        ctx.cv.wait_for(lk, std::chrono::milliseconds(100));
+    }
+    const bool finished = ctx.done;
+    lk.unlock();
+
+    if (!finished) {
+        if (h->http.cancel) h->http.cancel(h->ctx, handle);
+        return -ECANCELED;
+    }
+    if (ctx.error != 0) return int(ctx.error);
+    if (ctx.flags & PENGVIN_HTTP_TRUNCATED) return -EOVERFLOW;
+    if (out_status) *out_status = ctx.status;
+    if (out_body && out_len) {
+        char* buf = static_cast<char*>(malloc(ctx.body.size() + 1));
+        if (!buf) return -ENOMEM;
+        if (!ctx.body.empty()) memcpy(buf, ctx.body.data(), ctx.body.size());
+        buf[ctx.body.size()] = '\0';
+        *out_body = buf;
+        *out_len = ctx.body.size();
+    }
+    return 0;
 }
 
 // ===========================================================================

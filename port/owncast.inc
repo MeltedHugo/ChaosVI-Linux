@@ -158,12 +158,14 @@ bool ocCurlSendAll(CURL* curl, const void* data, size_t len, KeepFn&& keepGoing)
 }
 
 template <class KeepFn>
-int ocCurlRecvSome(CURL* curl, std::string& buf, KeepFn&& keepGoing) {
+int ocCurlRecvSome(CURL* curl, std::string& buf, KeepFn&& keepGoing, bool allowIdleBreak = false) {
     char tmp[4096];
+    const uint64_t t0 = GetTickCount64();
     while (keepGoing()) {
         size_t n = 0;
         const CURLcode rc = curl_easy_recv(curl, tmp, sizeof tmp, &n);
         if (rc == CURLE_AGAIN) {
+            if (allowIdleBreak && GetTickCount64() - t0 >= 45000ull) return 2;
             if (!ocCurlWaitSock(curl, false)) return -1;
             continue;
         }
@@ -189,7 +191,21 @@ bool ocWsSendPong(CURL* curl, const std::string& payload, KeepFn&& keepGoing) {
     return ocCurlSendAll(curl, frame, 6 + payload.size(), keepGoing);
 }
 
+template <class KeepFn>
+bool ocWsSendPing(CURL* curl, KeepFn&& keepGoing) {
+    uint8_t frame[6];
+    frame[0] = 0x89;
+    frame[1] = 0x80;
+    const uint32_t t = GetTickCount();
+    frame[2] = uint8_t(t & 0xFF);
+    frame[3] = uint8_t((t >> 8) & 0xFF);
+    frame[4] = uint8_t((t >> 16) & 0xFF);
+    frame[5] = uint8_t((t >> 24) & 0xFF);
+    return ocCurlSendAll(curl, frame, sizeof frame, keepGoing);
+}
+
 void owncastSession() {
+    syncBridgeConfig();
     std::string baseUrl, token;
     {
         std::lock_guard<std::mutex> lock(g_chatMx);
@@ -327,11 +343,25 @@ void owncastSession() {
     std::string msgBuf;
     std::unordered_set<std::string> seen;
     std::deque<std::string> seenOrder;
+    uint64_t lastPing = GetTickCount64();
+
+    auto recvWs = [&](size_t need) -> bool {
+        while (rawBuf.size() < need && keepGoing()) {
+            const size_t before = rawBuf.size();
+            const int r = ocCurlRecvSome(curl, rawBuf, keepGoing, true);
+            if (r <= 0) return false;
+            if (r == 2 || GetTickCount64() - lastPing >= 45000ull) {
+                if (!ocWsSendPing(curl, keepGoing)) return false;
+                lastPing = GetTickCount64();
+            } else if (rawBuf.size() > before) {
+                lastPing = GetTickCount64();
+            }
+        }
+        return rawBuf.size() >= need && keepGoing();
+    };
 
     while (keepGoing()) {
-        while (rawBuf.size() < 2 && keepGoing()) {
-            if (ocCurlRecvSome(curl, rawBuf, keepGoing) <= 0) goto ws_done;
-        }
+        if (!recvWs(2)) goto ws_done;
         if (!keepGoing() || rawBuf.size() < 2) break;
         const uint8_t b0 = uint8_t(rawBuf[0]), b1 = uint8_t(rawBuf[1]);
         const bool fin = (b0 & 0x80) != 0;
@@ -340,27 +370,18 @@ void owncastSession() {
         uint64_t plen = b1 & 0x7F;
         size_t off = 2;
         if (plen == 126) {
-            while (rawBuf.size() < off + 2 && keepGoing()) {
-                if (ocCurlRecvSome(curl, rawBuf, keepGoing) <= 0) goto ws_done;
-            }
-            if (rawBuf.size() < off + 2) break;
+            if (!recvWs(off + 2)) goto ws_done;
             plen = (uint64_t(uint8_t(rawBuf[off])) << 8) | uint64_t(uint8_t(rawBuf[off + 1]));
             off += 2;
         } else if (plen == 127) {
-            while (rawBuf.size() < off + 8 && keepGoing()) {
-                if (ocCurlRecvSome(curl, rawBuf, keepGoing) <= 0) goto ws_done;
-            }
-            if (rawBuf.size() < off + 8) break;
+            if (!recvWs(off + 8)) goto ws_done;
             plen = 0;
             for (int k = 0; k < 8; ++k) plen = (plen << 8) | uint64_t(uint8_t(rawBuf[off + k]));
             off += 8;
         }
         if (plen > 262144) break;
         const size_t need = off + (masked ? 4 : 0) + size_t(plen);
-        while (rawBuf.size() < need && keepGoing()) {
-            if (ocCurlRecvSome(curl, rawBuf, keepGoing) <= 0) goto ws_done;
-        }
-        if (rawBuf.size() < need) break;
+        if (!recvWs(need)) goto ws_done;
         std::string payload = rawBuf.substr(off + (masked ? 4 : 0), size_t(plen));
         if (masked) {
             for (size_t i = 0; i < payload.size(); ++i) payload[i] = char(uint8_t(payload[i]) ^ uint8_t(rawBuf[off + (i & 3)]));

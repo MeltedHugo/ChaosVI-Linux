@@ -222,9 +222,27 @@ size_t curlWriteCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
 }
 bool httpGetFrom(const wchar_t* host, const std::string& path, size_t maxBytes, std::string& out, std::string& err) {
     out.clear();
+    const std::string url = "https://" + wideToUtf8(host) + path;
+    if (maxBytes <= (16u << 20)) {
+        uint32_t status = 0;
+        char* hostBody = nullptr;
+        size_t hostLen = 0;
+        const int hrc = vh_host_http_get(url.c_str(), "User-Agent: ChaosVI/1\r\n", 20000u, uint64_t(maxBytes), &status, &hostBody, &hostLen);
+        if (hrc != -38 /* -ENOSYS */) {
+            if (hostBody) {
+                if (hrc == 0 && status == 200) out.assign(hostBody, hostLen);
+                free(hostBody);
+            }
+            if (hrc == -75 /* -EOVERFLOW */) { err = "a file was bigger than the list says"; return false; }
+            if (hrc != 0) { err = std::string("couldn't reach GitHub (") + strerror(-hrc) + ")"; return false; }
+            if (status != 200) { err = status == 404 ? "not found" : "GitHub answered " + std::to_string(status); return false; }
+            return true;
+        }
+    }
+
+    if (!g_fallbackGithubProxy.exchange(true)) syncBridgeConfig();
     CURL* curl = curl_easy_init();
     if (!curl) { err = "libcurl couldn't start a download"; return false; }
-    const std::string url = "https://" + wideToUtf8(host) + path;
     CurlWriteCtx ctx{&out, maxBytes, false};
     applyBridgeProxy(curl);
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());

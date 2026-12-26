@@ -19,15 +19,26 @@
 
 #include "natives.h"  // ViceHook SDK: natives, plus main.h for drawRect / drawText / nativeExists
 extern "C" int chaos_bridge_connect_twitch();
-extern "C" int chaos_bridge_proxy_port();
+extern "C" int chaos_bridge_connect_proxy();
+extern "C" void chaos_bridge_set_state(int vkcapture_wanted, int twitch_wanted, int http_port,
+                                       int github_wanted, const char* owncast_host, int owncast_port);
+extern "C" int vh_host_listen_loopback(uint16_t port, uint32_t backlog, uint16_t* out_port);
+extern "C" int vh_host_http_get(const char* url, const char* headers, uint32_t timeout_ms, uint64_t body_cap,
+                                uint32_t* out_status, char** out_body, size_t* out_len);
+
+inline curl_socket_t bridgeOpenSocketCb(void*, curlsocktype purpose, struct curl_sockaddr*) {
+    if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKET_BAD;
+    const int fd = chaos_bridge_connect_proxy();
+    return fd >= 0 ? curl_socket_t(fd) : CURL_SOCKET_BAD;
+}
+inline int bridgeSockOptCb(void*, curl_socket_t, curlsocktype) {
+    return CURL_SOCKOPT_ALREADY_CONNECTED;
+}
 inline void applyBridgeProxy(CURL* curl) {
-    const int px = chaos_bridge_proxy_port();
-    if (px > 0) {
-        char proxyUrl[64];
-        snprintf(proxyUrl, sizeof proxyUrl, "http://127.0.0.1:%d", px);
-        curl_easy_setopt(curl, CURLOPT_PROXY, proxyUrl);
-        curl_easy_setopt(curl, CURLOPT_HTTPPROXYTUNNEL, 1L);
-    }
+    curl_easy_setopt(curl, CURLOPT_PROXY, "http://127.0.0.1:1");
+    curl_easy_setopt(curl, CURLOPT_HTTPPROXYTUNNEL, 1L);
+    curl_easy_setopt(curl, CURLOPT_OPENSOCKETFUNCTION, bridgeOpenSocketCb);
+    curl_easy_setopt(curl, CURLOPT_SOCKOPTFUNCTION, bridgeSockOptCb);
 }
 // v0.14.0: effects come from Lua packs only (C++ pack DLLs are no longer loaded). An effect a Lua file adds is
 // described by this, as the old C++ pack header did.
@@ -5746,7 +5757,10 @@ void chatLine(const std::string& line, SOCKET s) {
 }
 
 // One connection, until it drops, the channel changes, voting is switched off or we're told to stop.
+void syncBridgeConfig();
+
 void chatSession() {
+    syncBridgeConfig();
     std::string chan;
     {
         std::lock_guard<std::mutex> lock(g_chatMx);
@@ -5870,6 +5884,7 @@ std::atomic<int> g_srvState{0};  // 0 off, 1 listening, 3 port in use (another p
 std::atomic<int> g_srvPort{9091};  // Overlay Port: 9091 (Chaos Mod V's), 9092 or 9093
 std::atomic<bool> g_tiktokOn{false};
 std::atomic<bool> g_owncastOn{false}, g_owncastWanted{false}, g_owncastRunning{false};
+std::atomic<bool> g_fallbackGithubProxy{false}, g_usingHostNet{false};
 std::atomic<int> g_owncastState{0};  // 0 idle, 1 connecting, 2 connected, 3 failed/retrying, 4 needs access token
 std::atomic<int> g_owncastGen{0};
 std::atomic<uint32_t> g_bridgeSeen{0};
@@ -5878,6 +5893,74 @@ std::string g_owncastUrl, g_owncastToken; // guarded by g_chatMx
 std::vector<std::string> g_wsOut;         // guarded: messages for every overlay
 std::string g_wsCreate, g_wsLast;         // guarded: what an overlay that connects mid-vote is sent first
 void owncastThread();
+
+inline bool vkcaptureEnvOn() {
+    const char* v = getenv("OBS_VKCAPTURE");
+    return v && v[0] && strcmp(v, "0") != 0 && _stricmp(v, "false") != 0;
+}
+
+inline void parseUrlHostPort(const std::string& url, std::string& hostOut, int& portOut) {
+    hostOut.clear();
+    portOut = 0;
+    if (url.empty()) return;
+    bool isHttps = true;
+    size_t pos = 0;
+    if (_strnicmp(url.c_str(), "https://", 8) == 0) {
+        pos = 8;
+        isHttps = true;
+    } else if (_strnicmp(url.c_str(), "http://", 7) == 0) {
+        pos = 7;
+        isHttps = false;
+    } else {
+        const size_t sep = url.find("://");
+        if (sep != std::string::npos) return;
+    }
+    const size_t end = url.find_first_of("/?#", pos);
+    std::string auth = (end == std::string::npos) ? url.substr(pos) : url.substr(pos, end - pos);
+    if (auth.find('@') != std::string::npos) return;
+    if (auth.empty()) return;
+    if (auth.front() == '[') {
+        const size_t rb = auth.find(']');
+        if (rb == std::string::npos || rb <= 1) return;
+        hostOut = auth.substr(1, rb - 1);
+        if (rb + 1 < auth.size()) {
+            if (auth[rb + 1] != ':') { hostOut.clear(); return; }
+            portOut = atoi(auth.substr(rb + 2).c_str());
+        } else {
+            portOut = isHttps ? 443 : 80;
+        }
+    } else {
+        const size_t colon = auth.rfind(':');
+        if (colon != std::string::npos) {
+            if (auth.find(':') != colon) return;
+            hostOut = auth.substr(0, colon);
+            portOut = atoi(auth.substr(colon + 1).c_str());
+        } else {
+            hostOut = auth;
+            portOut = isHttps ? 443 : 80;
+        }
+    }
+    if (hostOut.empty() || portOut < 1 || portOut > 65535) {
+        hostOut.clear();
+        portOut = 0;
+    }
+}
+
+void syncBridgeConfig() {
+    std::string ocUrl;
+    {
+        std::lock_guard<std::mutex> lock(g_chatMx);
+        ocUrl = g_owncastUrl;
+    }
+    std::string ocHost;
+    int ocPort = 0;
+    if (g_owncastWanted) {
+        parseUrlHostPort(ocUrl, ocHost, ocPort);
+    }
+    const int httpPort = (g_srvWanted && !g_usingHostNet) ? g_srvPort.load() : 0;
+    chaos_bridge_set_state(vkcaptureEnvOn() ? 1 : 0, g_chatWanted ? 1 : 0, httpPort,
+                           g_fallbackGithubProxy ? 1 : 0, ocHost.empty() ? nullptr : ocHost.c_str(), ocPort);
+}
 
 void sha1(const uint8_t* data, size_t len, uint8_t out[20]) {
     uint32_t h[5] = {0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u};
@@ -6111,11 +6194,13 @@ void srvLoop() {
         conns.clear();
         if (ls != INVALID_SOCKET) closesocket(ls);
         ls = INVALID_SOCKET;
+        if (g_usingHostNet.exchange(false)) syncBridgeConfig();
     };
     while (chatAlive()) {
         if (!g_srvWanted) {
             closeAll();
             g_srvState = 0;
+            syncBridgeConfig();
             Sleep(250);
             continue;
         }
@@ -6125,21 +6210,36 @@ void srvLoop() {
         }
         if (ls == INVALID_SOCKET) {
             if (nextBind == 0 || int32_t(GetTickCount() - nextBind) >= 0) {
-                ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-                int reuse = 1;
-                setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse);
-                sockaddr_in a{};
-                a.sin_family = AF_INET;
                 boundPort = g_srvPort;
-                a.sin_port = htons(uint16_t(boundPort));
-                a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-                if (ls == INVALID_SOCKET || bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(ls, 8) != 0) {
-                    if (ls != INVALID_SOCKET) closesocket(ls);
+                const int hostFd = vh_host_listen_loopback(uint16_t(boundPort), 8, nullptr);
+                if (hostFd >= 0) {
+                    g_usingHostNet = true;
+                    ls = hostFd;
+                    g_srvState = 1;
+                    syncBridgeConfig();
+                } else if (hostFd != -38 /* -ENOSYS */) {
+                    g_usingHostNet = false;
                     ls = INVALID_SOCKET;
                     g_srvState = 3;
-                    nextBind = GetTickCount() + 3000;  // try again shortly (the other program may close)
+                    nextBind = GetTickCount() + 3000;
                 } else {
-                    g_srvState = 1;
+                    g_usingHostNet = false;
+                    syncBridgeConfig();
+                    ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+                    int reuse = 1;
+                    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse);
+                    sockaddr_in a{};
+                    a.sin_family = AF_INET;
+                    a.sin_port = htons(uint16_t(boundPort));
+                    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                    if (ls == INVALID_SOCKET || bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(ls, 8) != 0) {
+                        if (ls != INVALID_SOCKET) closesocket(ls);
+                        ls = INVALID_SOCKET;
+                        g_srvState = 3;
+                        nextBind = GetTickCount() + 3000;  // try again shortly (the other program may close)
+                    } else {
+                        g_srvState = 1;
+                    }
                 }
             }
             if (ls == INVALID_SOCKET) {
@@ -6163,6 +6263,8 @@ void srvLoop() {
         if (FD_ISSET(ls, &r)) {
             const SOCKET s = accept(ls, nullptr, nullptr);
             if (s != INVALID_SOCKET) {
+                u_long blocking = 0;
+                ioctlsocket(s, FIONBIO, &blocking);
                 if (conns.size() >= 16) {
                     closesocket(s);
                 } else {
@@ -6247,6 +6349,7 @@ void updateChatWanted() {
     g_chatWanted = g_twitchOn && anyTw;
     g_owncastWanted = g_owncastOn && anyOc;
     g_srvWanted = g_twitchOn || g_tiktokOn || g_owncastOn;
+    syncBridgeConfig();
 }
 
 void drainVotes() {
@@ -6928,10 +7031,16 @@ void KEROSENE_CALL onOverlayStatus(void*, char* out, uint32_t cap) {
     else if (s == 3) snprintf(out, cap, "port %d in use: pick another", port);
     else snprintf(out, cap, "off (turn on a vote)");
 }
-void KEROSENE_CALL onPort(void*, int32_t v) { g_srvPort = 9091 + std::max(0, std::min(2, int(v))); }
+void KEROSENE_CALL onPort(void*, int32_t v) {
+    g_srvPort = 9091 + std::max(0, std::min(2, int(v)));
+    syncBridgeConfig();
+}
 void KEROSENE_CALL onPortText(void*, const char* text) {
     const int v = text ? atoi(text) : 0;
-    if (v >= 1024 && v <= 65535) g_srvPort = v;
+    if (v >= 1024 && v <= 65535) {
+        g_srvPort = v;
+        syncBridgeConfig();
+    }
     else notify("Overlay Port Number: type a number from 1024 to 65535");
 }
 // Twitch channel names are 4-25 letters, digits and underscores; a pasted URL or @name is cut down to that.
@@ -8329,6 +8438,8 @@ extern "C" void chaos_shutdown() {
     g_chatWanted = false;
     g_owncastWanted = false;
     g_srvWanted = false;
+    g_fallbackGithubProxy = false;
+    syncBridgeConfig();
     if (menu::g_dirty) {
         menu::g_dirty = false;
         menu::writeIni();
