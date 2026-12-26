@@ -743,6 +743,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
 
+        // Custom overlay HTTP port range (1024-65535, not only 9091-9093) works on demand.
+        assert_eq!(send_ctrl("HTTP 80\n"), "ERR\n");
+        let free_port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        assert_eq!(send_ctrl(&format!("HTTP {free_port}\n")), "OK\n");
+        let h_deadline = Instant::now() + Duration::from_secs(2);
+        while std::net::TcpStream::connect(("127.0.0.1", free_port)).is_err() {
+            assert!(Instant::now() < h_deadline, "HTTP custom port did not bind");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(send_ctrl("HTTP 0\n"), "OK\n");
+        let h_close_deadline = Instant::now() + Duration::from_secs(2);
+        while std::net::TcpStream::connect(("127.0.0.1", free_port)).is_ok() {
+            assert!(Instant::now() < h_close_deadline, "HTTP custom port did not unbind");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
         // Closing keepalive pipe stops bridge and unlinks ctrl.sock.
         drop(child.stdin.take());
         let status = child.wait().unwrap();

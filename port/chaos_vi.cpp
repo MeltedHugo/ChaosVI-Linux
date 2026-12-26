@@ -7034,17 +7034,15 @@ void KEROSENE_CALL onOverlayStatus(void*, char* out, uint32_t cap) {
     else if (s == 3) snprintf(out, cap, "port %d in use: pick another", port);
     else snprintf(out, cap, "off (turn on a vote)");
 }
-void KEROSENE_CALL onPort(void*, int32_t v) {
-    g_srvPort = 9091 + std::max(0, std::min(2, int(v)));
-    syncBridgeConfig();
-}
 void KEROSENE_CALL onPortText(void*, const char* text) {
-    const int v = text ? atoi(text) : 0;
-    if (v >= 1024 && v <= 65535) {
-        g_srvPort = v;
+    char* end = nullptr;
+    const long v = (text && text[0]) ? strtol(text, &end, 10) : 0;
+    if (text && text[0] && end && *end == '\0' && v >= 1024 && v <= 65535) {
+        g_srvPort = int(v);
         syncBridgeConfig();
+    } else {
+        notify("Overlay Port Number: type a number from 1024 to 65535");
     }
-    else notify("Overlay Port Number: type a number from 1024 to 65535");
 }
 // Twitch channel names are 4-25 letters, digits and underscores; a pasted URL or @name is cut down to that.
 void KEROSENE_CALL onChannel(void*, const char* text) {
