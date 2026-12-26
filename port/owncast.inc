@@ -85,9 +85,13 @@ bool ocHttpJson(const std::string& url, const char* method, const std::string& b
     if (!curl) return false;
     ws::CurlWriteCtx ctx{&out, 1u << 20, false};
     applyBridgeProxy(curl);
+    const bool isHttps = _strnicmp(url.c_str(), "https://", 8) == 0;
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "ChaosVI/1");
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, isHttps ? "https" : "http,https");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, isHttps ? "https" : "http,https");
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, bearer.empty() ? 1L : 0L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
@@ -294,12 +298,17 @@ void owncastSession() {
     }
     std::string hostHeader;
     const std::string wsPath = ocWsPath(baseUrl, wsToken, hostHeader);
+    const bool isHttps = _strnicmp(baseUrl.c_str(), "https://", 8) == 0;
     applyBridgeProxy(curl);
     curl_easy_setopt(curl, CURLOPT_URL, baseUrl.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "ChaosVI/1");
     curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, isHttps ? "https" : "http,https");
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 0L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, ws::curlAbortCb);
     curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 1L);
 
     if (curl_easy_perform(curl) != CURLE_OK) {

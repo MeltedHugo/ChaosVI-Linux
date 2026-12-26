@@ -175,8 +175,17 @@ void setOptions(int h, const std::vector<std::string>& opts) {
 
 void writeIni() {
     const std::wstring path = iniPath(), tmp = path + L".tmp";
-    FILE* f = _wfopen(tmp.c_str(), L"wb");
-    if (!f) return;
+    const std::string tmpUtf8 = normPathW(tmp);
+    unlink(tmpUtf8.c_str());
+    const int fd = open(tmpUtf8.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    fchmod(fd, 0600);
+    FILE* f = fdopen(fd, "wb");
+    if (!f) {
+        close(fd);
+        unlink(tmpUtf8.c_str());
+        return;
+    }
     fputs("# Chaos VI: saved menu values (page/label=value)\r\n", f);
     std::vector<std::string> written;
     for (const Item& it : g_items) {
@@ -187,15 +196,21 @@ void writeIni() {
     }
     for (const auto& kv : g_ini)  // values for rows this version doesn't have stay as they were
         if (std::find(written.begin(), written.end(), kv.first) == written.end()) fprintf(f, "%s=%s\r\n", kv.first.c_str(), kv.second.c_str());
-    fclose(f);
+    if (fclose(f) != 0) {
+        unlink(tmpUtf8.c_str());
+        return;
+    }
     std::error_code ec;
-    std::filesystem::rename(normPathW(tmp), normPathW(path), ec);
+    std::filesystem::rename(tmpUtf8, normPathW(path), ec);
 }
 
 // Loads ChaosVI.ini, or Kerosene's saved values for the addon on the first start. Says which in ViceHook.log.
 const char* loadSaved() {
     g_ini.clear();
-    if (readIni(iniPath())) return "ChaosVI.ini";
+    if (readIni(iniPath())) {
+        chmod(normPathW(iniPath()).c_str(), 0600);
+        return "ChaosVI.ini";
+    }
     if (readIni(pluginDir() + L"ChaosVI.ini")) {
         g_dirty = true;  // migrate settings into host.data_dir() on next save
         g_dirtyAt = GetTickCount64();
