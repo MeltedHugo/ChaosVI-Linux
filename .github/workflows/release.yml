@@ -73,7 +73,6 @@ jobs:
           install -m 755 chaos-vi-bridge dist/chaos-vi/chaos-vi-bridge
           install -m 644 mod.toml dist/chaos-vi/mod.toml
           install -m 644 icon.png dist/chaos-vi/icon.png
-          install -m 644 icon-lg.png dist/chaos-vi/icon-lg.png
           install -m 644 LICENSE dist/chaos-vi/LICENSE
           install -m 644 THIRD_PARTY_NOTICES.md dist/chaos-vi/THIRD_PARTY_NOTICES.md
           install -m 644 README.md dist/chaos-vi/README.md
