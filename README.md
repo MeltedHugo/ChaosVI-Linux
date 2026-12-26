@@ -6,7 +6,7 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 - **278 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 158 in `Chaos`), including 40 real-time Vulkan screen shader effects.
 - **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
-- **Streaming & Voting Ready** — supports **Twitch**, **Owncast** (public guest WebSocket or Integration token), and **TikTok** voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
+- **Streaming & Voting Ready** — supports **Twitch** and **Owncast** (public guest WebSocket or Integration token) voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
 - **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
 
 ## Controls
@@ -62,7 +62,7 @@ Open **Chaos VI Menu (`Ctrl + .`) → Enable / Disable Effects** to toggle whole
 
 ## Creating Custom Effects
 
-Create a pack folder at `ChaosVI/effects/<YourPack>/` inside your Chaos VI mod directory (for example `~/.local/share/PengVIn/mods/chaos-vi/ChaosVI/effects/MyPack/`), optionally with a `pack.json` (`name`, `author`, `description`, `version`, `link`), and add `.lua` files defining effects with `chaos.effect{ ... }`. Files whose names start with `_` are treated as shared helper modules rather than effects. Click **Chaos VI Menu → Reload Effects** to load edits without restarting the game.
+Create a pack folder at `ChaosVI/effects/<YourPack>/` inside PengVIn's persistent mod data directory (`~/.local/share/PengVIn/mods/.pengvin/data/chaos-vi/ChaosVI/effects/MyPack/` — preserved across launcher updates), optionally with a `pack.json` (`name`, `author`, `description`, `version`, `link`), and add `.lua` files defining effects with `chaos.effect{ ... }`. Files whose names start with `_` are treated as shared helper modules rather than effects. Click **Chaos VI Menu → Reload Effects** to load edits without restarting the game.
 
 | Field | Required | Description |
 | --- | --- | --- |

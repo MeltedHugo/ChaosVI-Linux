@@ -5872,19 +5872,14 @@ void ensureThread(std::atomic<bool>& running, void (*fn)()) {
 //   ws://127.0.0.1:9091         overlays: {"request":"CREATE"}, then "UPDATE" with voteOptions / totalVotes, then "END"
 //                               (Chaos Mod V's messages; END also carries "winner", which V's overlays ignore)
 //   http://127.0.0.1:9091/      Chaos VI's own overlay page, for an OBS browser source
-//   /bridge?state=...           the TikTok bridge checking in; answered with {"on":..,"user":".."}
-//   /vote?user=...&n=...        a TikTok viewer's vote, from the bridge
 // ---------------------------------------------------------------------------------------------------------------
 std::atomic<bool> g_srvWanted{false}, g_srvRunning{false};
 std::atomic<int> g_srvState{0};  // 0 off, 1 listening, 3 port in use (another program has it)
-std::atomic<int> g_srvPort{9091};  // Overlay Port: 9091 (Chaos Mod V's), 9092 or 9093
-std::atomic<bool> g_tiktokOn{false};
+std::atomic<int> g_srvPort{9091};  // Overlay Port: 9091 (Chaos Mod V's) or 1024-65535
 std::atomic<bool> g_owncastOn{false}, g_owncastWanted{false}, g_owncastRunning{false};
 std::atomic<bool> g_fallbackGithubProxy{false}, g_usingHostNet{false};
 std::atomic<int> g_owncastState{0};  // 0 idle, 1 connecting, 2 connected, 3 failed/retrying, 4 needs access token
 std::atomic<int> g_owncastGen{0};
-std::atomic<uint32_t> g_bridgeSeen{0};
-std::string g_bridgeState, g_tiktokUser;  // guarded by g_chatMx
 std::string g_owncastUrl, g_owncastToken; // guarded by g_chatMx
 std::vector<std::string> g_wsOut;         // guarded: messages for every overlay
 std::string g_wsCreate, g_wsLast;         // guarded: what an overlay that connects mid-vote is sent first
@@ -6008,30 +6003,6 @@ std::string wsAccept(const std::string& key) {
     uint8_t d[20];
     sha1(reinterpret_cast<const uint8_t*>(s.data()), s.size(), d);
     return base64(d, 20);
-}
-
-std::string urlDecode(const std::string& s) {
-    std::string o;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '+') o += ' ';
-        else if (s[i] == '%' && i + 2 < s.size() && isxdigit(uint8_t(s[i + 1])) && isxdigit(uint8_t(s[i + 2]))) {
-            o += char(strtol(s.substr(i + 1, 2).c_str(), nullptr, 16));
-            i += 2;
-        } else o += s[i];
-    }
-    return o;
-}
-
-std::string queryParam(const std::string& query, const char* name) {
-    const std::string key = std::string(name) + "=";
-    size_t p = 0;
-    while (p < query.size()) {
-        size_t amp = query.find('&', p);
-        if (amp == std::string::npos) amp = query.size();
-        if (query.compare(p, key.size(), key) == 0) return urlDecode(query.substr(p + key.size(), amp - p - key.size()));
-        p = amp + 1;
-    }
-    return {};
 }
 
 std::string cleanText(const std::string& s, size_t max) {
@@ -6177,21 +6148,6 @@ bool isLocalHttpUrl(const std::string& val, int expectedPort, bool exactOrigin) 
     return exactOrigin ? (end == std::string::npos) : true;
 }
 
-bool isTrustedBridgeRequest(const std::string& headers, int expectedPort) {
-    std::string host;
-    if (!getHttpHeader(headers, "host", host) || !isAllowedLocalHost(host, expectedPort)) return false;
-    std::string origin;
-    if (getHttpHeader(headers, "origin", origin) && !isLocalHttpUrl(origin, expectedPort, true)) return false;
-    std::string referer;
-    if (getHttpHeader(headers, "referer", referer) && !isLocalHttpUrl(referer, expectedPort, false)) return false;
-    std::string fetchSite;
-    if (getHttpHeader(headers, "sec-fetch-site", fetchSite) &&
-        _stricmp(fetchSite.c_str(), "same-origin") != 0 && _stricmp(fetchSite.c_str(), "none") != 0) {
-        return false;
-    }
-    return true;
-}
-
 // One request, headers sliced cleanly at \r\n\r\n. False: close the connection.
 bool srvRequest(Conn& c, size_t hdrEnd, int boundPort) {
     const std::string hdrSlice = c.in.substr(0, hdrEnd);
@@ -6244,34 +6200,6 @@ bool srvRequest(Conn& c, size_t hdrEnd, int boundPort) {
     }
     if (path == "/" || path == "/overlay") {
         httpReply(c.s, "200 OK", "text/html; charset=utf-8", kOverlayHtml);
-    } else if (path == "/bridge") {
-        if (!isTrustedBridgeRequest(headers, boundPort)) {
-            httpReply(c.s, "403 Forbidden", "text/plain", "forbidden");
-            return false;
-        }
-        g_bridgeSeen = GetTickCount();
-        std::string user;
-        {
-            std::lock_guard<std::mutex> lock(g_chatMx);
-            g_bridgeState = cleanText(queryParam(query, "state"), 60);
-            user = g_tiktokUser;
-        }
-        httpReply(c.s, "200 OK", "application/json",
-                  std::string("{\"on\":") + (g_tiktokOn ? "true" : "false") +
-                      ",\"mod\":\"" + "chaos" + "\",\"user\":\"" + user + "\"}");
-    } else if (path == "/vote") {
-        if (!isTrustedBridgeRequest(headers, boundPort)) {
-            httpReply(c.s, "403 Forbidden", "text/plain", "forbidden");
-            return false;
-        }
-        const std::string user = cleanText(queryParam(query, "user"), 40);
-        const std::string n = queryParam(query, "n");
-        const bool on = g_tiktokOn;
-        if (on && !user.empty() && n.size() == 1 && n[0] >= '1' && n[0] <= '8') {
-            std::lock_guard<std::mutex> lock(g_chatMx);
-            if (g_chatIn.size() < 5000) g_chatIn.emplace_back("tt:" + user, n[0] - '0');
-        }
-        httpReply(c.s, "200 OK", "text/plain", on ? "ok" : "off");
     } else {
         httpReply(c.s, "404 Not Found", "text/plain", "not here");
     }
@@ -6425,22 +6353,22 @@ void srvThread() {
 }
 
 // ---- The vote on the UI side
-// Numbers go 1-4 one round and 5-8 the next (as the TikTok proxy made for V does), so a late vote for the last
-// ballot can't land on this one: chat on TikTok can lag by seconds.
+// Numbers alternate 1-4 one round and 5-8 the next (matching Chaos Mod V), so late chat messages for the last
+// ballot can't accidentally count toward the next one.
 bool g_twitchOn = false;
-KeroItem g_channelItem = 0, g_tiktokItem = 0, g_owncastUrlItem = 0, g_owncastTokenItem = 0;
+KeroItem g_channelItem = 0, g_owncastUrlItem = 0, g_owncastTokenItem = 0;
 int g_options[3];
 int g_optCount = 0;  // effects on the ballot; option g_optCount + 1 is "Random Effect"
 int g_round = 0, g_numBase = 0;
 double g_voteAfter = 0;
-std::unordered_map<std::string, int> g_votes;  // viewer ("tw:name" / "tt:name" / "oc:id") -> option (1-based)
+std::unordered_map<std::string, int> g_votes;  // viewer ("tw:name" / "oc:id") -> option (1-based)
 bool g_voteChange = true;
 int g_sentCounts[5] = {-1};
 double g_sentAt = 0;
 
 bool g_votingOn = true;
 int g_voteMode = 0;  // 0 Majority, 1 Proportional
-bool voting() { return g_votingOn && ((g_twitchOn && g_chatWanted) || g_tiktokOn || (g_owncastOn && g_owncastWanted)); }
+bool voting() { return g_votingOn && ((g_twitchOn && g_chatWanted) || (g_owncastOn && g_owncastWanted)); }
 
 void updateChatWanted() {
     bool anyTw, anyOc;
@@ -6451,7 +6379,7 @@ void updateChatWanted() {
     }
     g_chatWanted = g_twitchOn && anyTw;
     g_owncastWanted = g_owncastOn && anyOc;
-    g_srvWanted = g_twitchOn || g_tiktokOn || g_owncastOn;
+    g_srvWanted = g_twitchOn || g_owncastOn;
     syncBridgeConfig();
 }
 
@@ -6637,8 +6565,6 @@ void drawOverlay() {
         snprintf(problem, sizeof problem, "Owncast: %s",
                  g_owncastState == 4 ? "needs access token" :
                  g_owncastState == 3 ? "can't connect, retrying" : "connecting...");
-    else if (g_tiktokOn && GetTickCount() - g_bridgeSeen.load() > 5000)
-        snprintf(problem, sizeof problem, "TikTok: bridge not running");
     else if (g_srvState == 3)
         snprintf(problem, sizeof problem, "Overlay: port %d in use", g_srvPort.load());
     drawRect(vx0 - 0.004f, vy - 0.003f, vw + 0.008f, 0.030f, 0x000000C0);
@@ -7091,42 +7017,6 @@ void KEROSENE_CALL onVote(void*, int32_t v) {
     g_twitchOn = v != 0;
     voteCancel();
     updateChatWanted();
-}
-void KEROSENE_CALL onTikTok(void*, int32_t v) {
-    g_tiktokOn = v != 0;
-    voteCancel();
-    updateChatWanted();
-}
-// TikTok names: letters, digits, underscores and dots, up to 24; a pasted profile link or @name is cut down to that.
-void KEROSENE_CALL onTikTokUser(void*, const char* text) {
-    std::string in = text ? text : "";
-    while (!in.empty() && (in.back() == '/' || in.back() == ' ')) in.pop_back();
-    const size_t slash = in.find_last_of('/');
-    if (slash != std::string::npos) in = in.substr(slash + 1);
-    std::string clean;
-    for (char c : in) {
-        if (c >= 'A' && c <= 'Z') c = char(c + 32);
-        if (c == '-') c = '_';  // no "-" in TikTok names: it's the "_" key without Shift
-        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.') clean += c;
-        if (clean.size() >= 24) break;
-    }
-    {
-        std::lock_guard<std::mutex> lock(g_chatMx);
-        g_tiktokUser = clean;
-    }
-    if (g_tiktokItem) menu::item_set_text(g_tiktokItem, clean.c_str());
-}
-void KEROSENE_CALL onTikTokStatus(void*, char* out, uint32_t cap) {
-    std::string user, state;
-    {
-        std::lock_guard<std::mutex> lock(g_chatMx);
-        user = g_tiktokUser;
-        state = g_bridgeState;
-    }
-    if (!g_tiktokOn) snprintf(out, cap, "off");
-    else if (user.empty()) snprintf(out, cap, "set your TikTok name");
-    else if (GetTickCount() - g_bridgeSeen.load() > 5000) snprintf(out, cap, "bridge not running");
-    else snprintf(out, cap, "%s", state.empty() ? "bridge running" : state.c_str());
 }
 void KEROSENE_CALL onOverlayStatus(void*, char* out, uint32_t cap) {
     const int s = g_srvState, port = g_srvPort;
@@ -8079,7 +7969,7 @@ void setup() {
                 menu::g_dirtyAt = GetTickCount64();
             }
         }
-        menu::item_set_saved(menu::add_toggle(set, "Voting", "Viewers vote on each next effect (with Twitch, Owncast or TikTok Voting on in the "
+        menu::item_set_saved(menu::add_toggle(set, "Voting", "Viewers vote on each next effect (with Twitch or Owncast Voting on in the "
             "main menu). Off: no votes at all, every effect is random; the chat settings stay as they are.", 1, onVotingOn,
             nullptr), 1);
         static const char* modes[] = {"Majority", "Proportional"};
@@ -8135,16 +8025,6 @@ void setup() {
         menu::item_set_saved(g_channelItem, 1);
     }
     menu::add_info(page, "Twitch Status", "Whether chat is being read.", onChatStatus, nullptr);
-    menu::item_set_saved(menu::add_toggle(page, "TikTok Voting",
-        "Your TikTok LIVE comments vote on each next effect. Needs the TikTok bridge running beside the game "
-        "(TikTok Bridge\\Start TikTok Bridge.bat, in the Chaos VI download), which reads your LIVE's comments with the TikTokLive library.",
-        0, onTikTok, nullptr), 1);
-    if (text) {
-        g_tiktokItem = menu::add_text_input(page, "TikTok Username", "Your TikTok name, without the @. The bridge reads it from here.",
-                                           "TikTok username", "", onTikTokUser, nullptr);
-        menu::item_set_saved(g_tiktokItem, 1);
-    }
-    menu::add_info(page, "TikTok Status", "What the bridge last said.", onTikTokStatus, nullptr);
     menu::item_set_saved(menu::add_toggle(page, "Owncast Voting",
         "Your Owncast chat votes on each next effect (1-4, then 5-8 the next round). Works with remote VPS instances via the "
         "host bridge: set your Owncast URL below. Leave Access Token blank for public chat (WebSocket), or set an Integration "
@@ -8176,8 +8056,8 @@ void setup() {
         if (!have && !old.empty()) menu::g_ini.emplace_back("Chaos VI/Overlay Port Number", std::to_string(9091 + std::max(0, std::min(2, atoi(old.c_str())))));
     }
     menu::item_set_saved(menu::add_text_input(page, "Overlay Port Number",
-        "The port the stream overlay and the TikTok bridge reach the game on: 9091 is the one GTA V Chaos Mod's overlays use. "
-        "Type another (1024-65535) if a program already has it. Use the same port the TikTok bridge asked for on its first run.",
+        "The port the stream overlay uses: 9091 is the one GTA V Chaos Mod's overlays use. "
+        "Type another (1024-65535) if a program already has it.",
         "port", "9091", onPortText, nullptr), 1);
 
     menu::add_header(page, "Effects");

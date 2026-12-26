@@ -135,11 +135,6 @@ settings, by joeplenty. No Menyoo code is included.
 The idea, many effect ideas, meta effects, proportional voting and the overlay's message format come from Chaos Mod V
 by pongo1231 and its contributors (https://github.com/gta-chaos-mod/ChaosModV). No Chaos Mod V code is included.
 
-## TikTokLive
-
-The TikTok bridge installs and uses the TikTokLive Python library by Isaac Kogan
-(https://github.com/isaackogan/TikTokLive) at run time. It isn't included here.
-
 ## The game
 
 Chaos VI contains no game code, data or assets.
