@@ -41,6 +41,19 @@ inline void applyBridgeProxy(CURL* curl) {
     curl_easy_setopt(curl, CURLOPT_OPENSOCKETFUNCTION, bridgeOpenSocketCb);
     curl_easy_setopt(curl, CURLOPT_SOCKOPTFUNCTION, bridgeSockOptCb);
 }
+/// Restricts allowed libcurl protocols and redirects across both libcurl >= 7.85 and older distro libcurl.
+inline void restrictCurlProtocols(CURL* curl, bool allowHttp, long maxRedirs) {
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, maxRedirs);
+#if LIBCURL_VERSION_NUM >= 0x075500
+    const char* protos = allowHttp ? "http,https" : "https";
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, protos);
+    if (maxRedirs > 0) curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, protos);
+#else
+    const long protos = allowHttp ? long(CURLPROTO_HTTP | CURLPROTO_HTTPS) : long(CURLPROTO_HTTPS);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, protos);
+    if (maxRedirs > 0) curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, protos);
+#endif
+}
 static std::atomic<bool> g_curlInitialized{false};
 // v0.14.0: effects come from Lua packs only (C++ pack DLLs are no longer loaded). An effect a Lua file adds is
 // described by this, as the old C++ pack header did.

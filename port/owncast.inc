@@ -88,10 +88,8 @@ bool ocHttpJson(const std::string& url, const char* method, const std::string& b
     const bool isHttps = _strnicmp(url.c_str(), "https://", 8) == 0;
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "ChaosVI/1");
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, isHttps ? "https" : "http,https");
-    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, isHttps ? "https" : "http,https");
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, bearer.empty() ? 1L : 0L);
-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
+    restrictCurlProtocols(curl, !isHttps, 3L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
@@ -303,8 +301,7 @@ void owncastSession() {
     curl_easy_setopt(curl, CURLOPT_URL, baseUrl.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "ChaosVI/1");
     curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, isHttps ? "https" : "http,https");
-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 0L);
+    restrictCurlProtocols(curl, !isHttps, 0L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
