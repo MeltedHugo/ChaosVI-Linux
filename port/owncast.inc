@@ -91,6 +91,8 @@ bool ocHttpJson(const std::string& url, const char* method, const std::string& b
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, ws::curlAbortCb);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, ws::curlWriteCb);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
 

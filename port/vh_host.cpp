@@ -33,6 +33,7 @@ void chaos_init_once();
 void chaos_tick(double dt);
 void chaos_on_key(uint8_t vk, bool down, uint16_t repeats, uint8_t modifiers);
 void chaos_shutdown();
+void chaos_bridge_stop_game_relays();
 void vh_host_tick();
 }
 
@@ -436,7 +437,10 @@ void fiberEntry(uintptr_t raw) {
     if (!task) return;
     g_in_fiber.store(true, std::memory_order_release);
     if (!g_shutting_down.load(std::memory_order_acquire) && task->fn) {
-        task->fn(task->user);
+        try {
+            task->fn(task->user);
+        } catch (...) {
+        }
     }
     g_in_fiber.store(false, std::memory_order_release);
     g_active_fiber.store(0, std::memory_order_release);
@@ -1271,71 +1275,79 @@ __attribute__((used, retain, section(".pengvin.mod"))) const Metadata kMetadata 
 // ===========================================================================
 
 extern "C" bool vh_pengvin_init(const pengvin_host_api_t* host) {
-    if (!host || host->abi_version != PENGVIN_MOD_ABI_VERSION || host->size < offsetof(pengvin_host_api_t, mod_dir))
+    try {
+        if (!host || host->abi_version != PENGVIN_MOD_ABI_VERSION || host->size < offsetof(pengvin_host_api_t, mod_dir))
+            return false;
+        g_shutting_down.store(false, std::memory_order_release);
+        g_initialized.store(false, std::memory_order_release);
+        g_host.store(host, std::memory_order_release);
+
+        g_data_dir = utf8ToStr(host->data_dir);
+        if (host->size >= offsetof(pengvin_host_api_t, mod_dir) + sizeof(host->mod_dir)) {
+            g_mod_dir = utf8ToStr(host->mod_dir);
+        }
+        if (!g_data_dir.empty()) {
+            std::error_code ec;
+            fs::create_directories(g_data_dir, ec);
+        }
+
+        initDefaultNavKeys();
+        vkfx::registerHook(host);
+        return true;
+    } catch (...) {
         return false;
-    g_shutting_down.store(false, std::memory_order_release);
-    g_initialized.store(false, std::memory_order_release);
-    g_host.store(host, std::memory_order_release);
-
-    g_data_dir = utf8ToStr(host->data_dir);
-    if (host->size >= offsetof(pengvin_host_api_t, mod_dir) + sizeof(host->mod_dir)) {
-        g_mod_dir = utf8ToStr(host->mod_dir);
     }
-    if (!g_data_dir.empty()) {
-        std::error_code ec;
-        fs::create_directories(g_data_dir, ec);
-    }
-
-    initDefaultNavKeys();
-    vkfx::registerHook(host);
-    return true;
 }
 
 extern "C" void vh_pengvin_tick(uint32_t /*frame*/, double dt, bool /*player_ready*/) {
-    if (g_shutting_down.load(std::memory_order_acquire)) return;
-    const auto* h = g_host.load(std::memory_order_acquire);
-    if (!h) return;
+    try {
+        if (g_shutting_down.load(std::memory_order_acquire)) return;
+        const auto* h = g_host.load(std::memory_order_acquire);
+        if (!h) return;
 
-    if (h->memory_ext.output_size) {
-        uint32_t ow = 0, oh = 0;
-        h->memory_ext.output_size(h->memory_ext.ctx, &ow, &oh);
-        if (ow > 0 && oh > 0) {
-            g_overlay_w.store(static_cast<float>(ow), std::memory_order_relaxed);
-            g_overlay_h.store(static_cast<float>(oh), std::memory_order_relaxed);
+        if (h->memory_ext.output_size) {
+            uint32_t ow = 0, oh = 0;
+            h->memory_ext.output_size(h->memory_ext.ctx, &ow, &oh);
+            if (ow > 0 && oh > 0) {
+                g_overlay_w.store(static_cast<float>(ow), std::memory_order_relaxed);
+                g_overlay_h.store(static_cast<float>(oh), std::memory_order_relaxed);
+            }
         }
-    }
 
-    g_mouse_blocked.store(false, std::memory_order_relaxed);
-    {
-        std::lock_guard<std::mutex> lk(g_build_mutex);
-        g_build_cmds.clear();
-    }
+        g_mouse_blocked.store(false, std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> lk(g_build_mutex);
+            g_build_cmds.clear();
+        }
 
-    if (!g_initialized.exchange(true, std::memory_order_acq_rel)) {
-        chaos_init_once();
-    }
+        if (!g_initialized.exchange(true, std::memory_order_acq_rel)) {
+            chaos_init_once();
+        }
 
-    std::vector<KeyEvent> events;
-    {
-        std::lock_guard<std::mutex> lk(g_input_mutex);
-        events.swap(g_key_queue);
-    }
-    for (const KeyEvent& ev : events) {
-        chaos_on_key(ev.vk, ev.down, ev.repeats, ev.modifiers);
-    }
+        std::vector<KeyEvent> events;
+        {
+            std::lock_guard<std::mutex> lk(g_input_mutex);
+            events.swap(g_key_queue);
+        }
+        for (const KeyEvent& ev : events) {
+            chaos_on_key(ev.vk, ev.down, ev.repeats, ev.modifiers);
+        }
 
-    vh_host_tick();
-    chaos_tick(dt);
+        vh_host_tick();
+        chaos_tick(dt);
 
-    {
-        std::lock_guard<std::mutex> blk(g_build_mutex);
-        std::lock_guard<std::mutex> dlk(g_draw_mutex);
-        g_render_cmds.swap(g_build_cmds);
+        {
+            std::lock_guard<std::mutex> blk(g_build_mutex);
+            std::lock_guard<std::mutex> dlk(g_draw_mutex);
+            g_render_cmds.swap(g_build_cmds);
+        }
+    } catch (...) {
     }
 }
 
 extern "C" void vh_pengvin_overlay(const pengvin_overlay_t* surface) {
-    if (!surface || surface->width <= 0.0f || surface->height <= 0.0f) return;
+    try {
+        if (!surface || surface->width <= 0.0f || surface->height <= 0.0f) return;
     const float W = surface->width;
     const float H = surface->height;
     g_overlay_w.store(W, std::memory_order_relaxed);
@@ -1546,269 +1558,303 @@ extern "C" void vh_pengvin_overlay(const pengvin_overlay_t* surface) {
         surface->pop_clip(surface->ctx);
         --clipDepth;
     }
+    } catch (...) {
+    }
 }
 
 extern "C" bool vh_pengvin_on_mouse(uint8_t buttons, int32_t /*dx*/, int32_t /*dy*/, int32_t wheel) {
-    if (g_shutting_down.load(std::memory_order_acquire)) return false;
-    g_mouse_buttons.store(static_cast<uint32_t>(buttons), std::memory_order_relaxed);
-    if (wheel != 0) {
-        g_mouse_wheel.fetch_add(wheel * 120, std::memory_order_relaxed);
+    try {
+        if (g_shutting_down.load(std::memory_order_acquire)) return false;
+        g_mouse_buttons.store(static_cast<uint32_t>(buttons), std::memory_order_relaxed);
+        if (wheel != 0) {
+            g_mouse_wheel.fetch_add(wheel * 120, std::memory_order_relaxed);
+        }
+        return g_mouse_blocked.load(std::memory_order_relaxed);
+    } catch (...) {
+        return false;
     }
-    return g_mouse_blocked.load(std::memory_order_relaxed);
 }
 
 extern "C" bool vh_pengvin_on_key(uint8_t vk, bool down, uint16_t repeats, uint8_t modifiers) {
-    if (g_shutting_down.load(std::memory_order_acquire)) return false;
+    try {
+        if (g_shutting_down.load(std::memory_order_acquire)) return false;
 
-    g_key_down[vk].store(down, std::memory_order_relaxed);
-    enqueueKey(vk, down, repeats, modifiers);
+        g_key_down[vk].store(down, std::memory_order_relaxed);
+        enqueueKey(vk, down, repeats, modifiers);
 
-    if (!down) {
-        return g_consumed_down[vk].exchange(false, std::memory_order_acq_rel);
-    }
-
-    bool consume = false;
-    if (g_menu_open.load(std::memory_order_acquire)) {
-        if (g_text_input.load(std::memory_order_acquire) || vk == PENGVIN_VK_ESCAPE ||
-            g_nav_vks[vk].load(std::memory_order_relaxed)) {
-            consume = true;
+        if (!down) {
+            return g_consumed_down[vk].exchange(false, std::memory_order_acq_rel);
         }
-    }
 
-    if (consume) {
-        g_consumed_down[vk].store(true, std::memory_order_release);
+        bool consume = false;
+        if (g_menu_open.load(std::memory_order_acquire)) {
+            if (g_text_input.load(std::memory_order_acquire) || vk == PENGVIN_VK_ESCAPE ||
+                g_nav_vks[vk].load(std::memory_order_relaxed)) {
+                consume = true;
+            }
+        }
+
+        if (consume) {
+            g_consumed_down[vk].store(true, std::memory_order_release);
+        }
+        return consume;
+    } catch (...) {
+        return false;
     }
-    return consume;
 }
 
 extern "C" uint32_t vh_pengvin_on_gamepad(uint32_t slot, bool connected, pengvin_pad_t* pad) {
-    if (g_shutting_down.load(std::memory_order_acquire) || !pad) return 0;
+    try {
+        if (g_shutting_down.load(std::memory_order_acquire) || !pad) return 0;
 
-    uint32_t merged = 0;
-    uint32_t prev = 0;
-    {
-        std::lock_guard<std::mutex> lk(g_pad_mutex);
-        if (slot < 4) {
-            g_pad_connected[slot] = connected;
-            g_pads[slot] = connected ? *pad : pengvin_pad_t{};
+        uint32_t merged = 0;
+        uint32_t prev = 0;
+        {
+            std::lock_guard<std::mutex> lk(g_pad_mutex);
+            if (slot < 4) {
+                g_pad_connected[slot] = connected;
+                g_pads[slot] = connected ? *pad : pengvin_pad_t{};
+            }
+            for (uint32_t i = 0; i < 4; ++i) {
+                if (g_pad_connected[i]) merged |= g_pads[i].buttons;
+            }
+            prev = g_prev_pad_buttons;
+            g_prev_pad_buttons = merged;
         }
-        for (uint32_t i = 0; i < 4; ++i) {
-            if (g_pad_connected[i]) merged |= g_pads[i].buttons;
-        }
-        prev = g_prev_pad_buttons;
-        g_prev_pad_buttons = merged;
-    }
 
-    // Emit RB before D-pad Right so simultaneous presses always register RB held first.
-    static constexpr struct { uint32_t bit; uint8_t vk; } kPadMap[] = {
-        {PENGVIN_PAD_RIGHT_SHOULDER, PENGVIN_VK_GAMEPAD_RIGHT_SHOULDER},
-        {PENGVIN_PAD_LEFT_SHOULDER, PENGVIN_VK_GAMEPAD_LEFT_SHOULDER},
-        {PENGVIN_PAD_DPAD_UP, PENGVIN_VK_GAMEPAD_DPAD_UP},
-        {PENGVIN_PAD_DPAD_DOWN, PENGVIN_VK_GAMEPAD_DPAD_DOWN},
-        {PENGVIN_PAD_DPAD_LEFT, PENGVIN_VK_GAMEPAD_DPAD_LEFT},
-        {PENGVIN_PAD_DPAD_RIGHT, PENGVIN_VK_GAMEPAD_DPAD_RIGHT},
-        {PENGVIN_PAD_A, PENGVIN_VK_GAMEPAD_A},
-        {PENGVIN_PAD_B, PENGVIN_VK_GAMEPAD_B},
-        {PENGVIN_PAD_X, PENGVIN_VK_GAMEPAD_X},
-        {PENGVIN_PAD_Y, PENGVIN_VK_GAMEPAD_Y},
-        {PENGVIN_PAD_MENU, PENGVIN_VK_GAMEPAD_MENU},
-        {PENGVIN_PAD_VIEW, PENGVIN_VK_GAMEPAD_VIEW},
-    };
+        // Emit RB before D-pad Right so simultaneous presses always register RB held first.
+        static constexpr struct { uint32_t bit; uint8_t vk; } kPadMap[] = {
+            {PENGVIN_PAD_RIGHT_SHOULDER, PENGVIN_VK_GAMEPAD_RIGHT_SHOULDER},
+            {PENGVIN_PAD_LEFT_SHOULDER, PENGVIN_VK_GAMEPAD_LEFT_SHOULDER},
+            {PENGVIN_PAD_DPAD_UP, PENGVIN_VK_GAMEPAD_DPAD_UP},
+            {PENGVIN_PAD_DPAD_DOWN, PENGVIN_VK_GAMEPAD_DPAD_DOWN},
+            {PENGVIN_PAD_DPAD_LEFT, PENGVIN_VK_GAMEPAD_DPAD_LEFT},
+            {PENGVIN_PAD_DPAD_RIGHT, PENGVIN_VK_GAMEPAD_DPAD_RIGHT},
+            {PENGVIN_PAD_A, PENGVIN_VK_GAMEPAD_A},
+            {PENGVIN_PAD_B, PENGVIN_VK_GAMEPAD_B},
+            {PENGVIN_PAD_X, PENGVIN_VK_GAMEPAD_X},
+            {PENGVIN_PAD_Y, PENGVIN_VK_GAMEPAD_Y},
+            {PENGVIN_PAD_MENU, PENGVIN_VK_GAMEPAD_MENU},
+            {PENGVIN_PAD_VIEW, PENGVIN_VK_GAMEPAD_VIEW},
+        };
 
-    const uint32_t diff = merged ^ prev;
-    if (diff) {
-        const auto* h = g_host.load(std::memory_order_acquire);
-        if (h && h->input.pad_vendor) {
-            pengvin_pad_vendor_t v = h->input.pad_vendor(slot);
-            if (v == PENGVIN_PAD_VENDOR_PLAYSTATION) g_last_pad_kind.store(VH_PAD_PLAYSTATION, std::memory_order_relaxed);
-            else if (v == PENGVIN_PAD_VENDOR_XBOX) g_last_pad_kind.store(VH_PAD_XBOX, std::memory_order_relaxed);
-            else g_last_pad_kind.store(VH_PAD_OTHER, std::memory_order_relaxed);
-        }
-        for (const auto& entry : kPadMap) {
-            if (diff & entry.bit) {
-                enqueueKey(entry.vk, (merged & entry.bit) != 0, 0, 0);
+        const uint32_t diff = merged ^ prev;
+        if (diff) {
+            const auto* h = g_host.load(std::memory_order_acquire);
+            if (h && h->input.pad_vendor) {
+                pengvin_pad_vendor_t v = h->input.pad_vendor(slot);
+                if (v == PENGVIN_PAD_VENDOR_PLAYSTATION) g_last_pad_kind.store(VH_PAD_PLAYSTATION, std::memory_order_relaxed);
+                else if (v == PENGVIN_PAD_VENDOR_XBOX) g_last_pad_kind.store(VH_PAD_XBOX, std::memory_order_relaxed);
+                else g_last_pad_kind.store(VH_PAD_OTHER, std::memory_order_relaxed);
+            }
+            for (const auto& entry : kPadMap) {
+                if (diff & entry.bit) {
+                    enqueueKey(entry.vk, (merged & entry.bit) != 0, 0, 0);
+                }
             }
         }
-    }
 
-    uint32_t consume = 0;
-    if (g_menu_open.load(std::memory_order_acquire)) {
-        consume |= (PENGVIN_PAD_NAV_MASK | PENGVIN_PAD_Y);
+        uint32_t consume = 0;
+        if (g_menu_open.load(std::memory_order_acquire)) {
+            consume |= (PENGVIN_PAD_NAV_MASK | PENGVIN_PAD_Y);
+        }
+        if (consume) {
+            pad->buttons &= ~consume;
+        }
+        return consume;
+    } catch (...) {
+        return 0;
     }
-    if (consume) {
-        pad->buttons &= ~consume;
-    }
-    return consume;
 }
 
 extern "C" void vh_pengvin_shutdown() {
-    g_shutting_down.store(true, std::memory_order_release);
-    const auto* h = g_host.load(std::memory_order_acquire);
-    const uint64_t fh = g_active_fiber.exchange(0, std::memory_order_acq_rel);
-    if (fh && h && hasAbiV12(h) && h->fibers.cancel) {
-        h->fibers.cancel(h->fibers.ctx, fh);
-    }
-    for (auto fn : g_unloadHandlers) {
-        if (fn) fn();
-    }
-    g_unloadHandlers.clear();
-    audioStopAll();
-    mapMarkersDrop();
-    wheelItemsDrop();
-    {
-        std::lock_guard<std::mutex> lk(g_hook_mutex);
-        if (h && h->hooks.remove_detour) {
-            for (const auto& hk : g_hooks_installed) {
-                h->hooks.remove_detour(h->hooks.ctx, hk.target);
-            }
+    try {
+        g_shutting_down.store(true, std::memory_order_release);
+        const auto* h = g_host.load(std::memory_order_acquire);
+        const uint64_t fh = g_active_fiber.exchange(0, std::memory_order_acq_rel);
+        if (fh && h && hasAbiV12(h) && h->fibers.cancel) {
+            h->fibers.cancel(h->fibers.ctx, fh);
         }
-        g_hooks_installed.clear();
+        for (auto fn : g_unloadHandlers) {
+            if (fn) fn();
+        }
+        g_unloadHandlers.clear();
+        audioStopAll();
+        mapMarkersDrop();
+        wheelItemsDrop();
+        {
+            std::lock_guard<std::mutex> lk(g_hook_mutex);
+            if (h && h->hooks.remove_detour) {
+                for (const auto& hk : g_hooks_installed) {
+                    h->hooks.remove_detour(h->hooks.ctx, hk.target);
+                }
+            }
+            g_hooks_installed.clear();
+        }
+        vkfx::shutdownHook(h);
+        if (g_initialized.exchange(false, std::memory_order_acq_rel)) {
+            chaos_shutdown();
+        } else {
+            chaos_bridge_stop_game_relays();
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_ev_mutex);
+            g_ev_subs.clear();
+            g_ev_queue.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_menu_reg_mutex);
+            g_reg_pages.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_draw_mutex);
+            g_render_cmds.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_layer_mutex);
+            g_layers.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_style_mutex);
+            g_styles.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_claim_mutex);
+            g_claims.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_owner_mutex);
+            g_owners.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_entity_owner_mutex);
+            g_entity_tags.clear();
+        }
+        g_host.store(nullptr, std::memory_order_release);
+    } catch (...) {
+        g_host.store(nullptr, std::memory_order_release);
     }
-    vkfx::shutdownHook(h);
-    if (g_initialized.exchange(false, std::memory_order_acq_rel)) {
-        chaos_shutdown();
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_ev_mutex);
-        g_ev_subs.clear();
-        g_ev_queue.clear();
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_menu_reg_mutex);
-        g_reg_pages.clear();
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_draw_mutex);
-        g_render_cmds.clear();
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_layer_mutex);
-        g_layers.clear();
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_style_mutex);
-        g_styles.clear();
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_claim_mutex);
-        g_claims.clear();
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_owner_mutex);
-        g_owners.clear();
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_entity_owner_mutex);
-        g_entity_tags.clear();
-    }
-    g_host.store(nullptr, std::memory_order_release);
 }
 
 extern "C" void vh_host_tick() {
-    Vector3 pos{};
-    for (Marker& m : g_markers) {
-        if (!m.on.valid()) continue;
-        if (entityAt(m.on, &pos)) markerTo(m.id, pos);
-        else m.on = Entity{};
-    }
-    eventsTick();
-    audioTick();
-    entityOwnersTick();
-    wheelItemsTick();
-    if (uint32_t ownerBlock = inputOwnersBlock()) {
-        blockGameInput(ownerBlock);
+    try {
+        Vector3 pos{};
+        for (Marker& m : g_markers) {
+            if (!m.on.valid()) continue;
+            if (entityAt(m.on, &pos)) markerTo(m.id, pos);
+            else m.on = Entity{};
+        }
+        eventsTick();
+        audioTick();
+        entityOwnersTick();
+        wheelItemsTick();
+        if (uint32_t ownerBlock = inputOwnersBlock()) {
+            blockGameInput(ownerBlock);
+        }
+    } catch (...) {
     }
 }
 
 extern "C" int vh_host_listen_loopback(uint16_t port, uint32_t backlog, uint16_t* out_port) {
-    if (g_shutting_down.load(std::memory_order_acquire)) return -ECANCELED;
-    const auto* h = g_host.load(std::memory_order_acquire);
-    if (!h || h->size < offsetof(pengvin_host_api_t, net) + sizeof(h->net) || !h->net.listen_host_loopback) {
-        return -ENOSYS;
+    try {
+        if (g_shutting_down.load(std::memory_order_acquire)) return -ECANCELED;
+        const auto* h = g_host.load(std::memory_order_acquire);
+        if (!h || h->size < offsetof(pengvin_host_api_t, net) + sizeof(h->net) || !h->net.listen_host_loopback) {
+            return -ENOSYS;
+        }
+        return h->net.listen_host_loopback(h->ctx, port, backlog, out_port);
+    } catch (...) {
+        return -EIO;
     }
-    return h->net.listen_host_loopback(h->ctx, port, backlog, out_port);
 }
 
 extern "C" int vh_host_http_get(const char* url, const char* headers, uint32_t timeout_ms, uint64_t body_cap,
                                 uint32_t* out_status, char** out_body, size_t* out_len) {
-    if (out_status) *out_status = 0;
-    if (out_body) *out_body = nullptr;
-    if (out_len) *out_len = 0;
-    if (!url || !url[0]) return -EINVAL;
-    if (g_shutting_down.load(std::memory_order_acquire)) return -ECANCELED;
-    const auto* h = g_host.load(std::memory_order_acquire);
-    if (!h || h->size < offsetof(pengvin_host_api_t, http) + sizeof(h->http) || !h->http.get) {
-        return -ENOSYS;
-    }
-
-    struct WaitCtx {
-        std::mutex mx;
-        std::condition_variable cv;
-        bool done = false;
-        int32_t error = 0;
-        uint32_t status = 0;
-        uint32_t flags = 0;
-        std::string body;
-    } ctx;
-
-    auto doneCb = [](uintptr_t user, int64_t /*handle*/, const pengvin_http_answer_t* ans) {
-        auto* w = reinterpret_cast<WaitCtx*>(user);
-        std::lock_guard<std::mutex> lk(w->mx);
-        if (ans) {
-            w->error = ans->error;
-            w->status = ans->status;
-            w->flags = ans->flags;
-            if (ans->body && ans->len > 0) {
-                w->body.assign(reinterpret_cast<const char*>(ans->body), size_t(ans->len));
-            }
-        } else {
-            w->error = -EIO;
+    try {
+        if (out_status) *out_status = 0;
+        if (out_body) *out_body = nullptr;
+        if (out_len) *out_len = 0;
+        if (!url || !url[0]) return -EINVAL;
+        if (g_shutting_down.load(std::memory_order_acquire)) return -ECANCELED;
+        const auto* h = g_host.load(std::memory_order_acquire);
+        if (!h || h->size < offsetof(pengvin_host_api_t, http) + sizeof(h->http) || !h->http.get) {
+            return -ENOSYS;
         }
-        w->done = true;
-        w->cv.notify_all();
-    };
 
-    const uint32_t clampedTimeout = std::max<uint32_t>(1u, std::min<uint32_t>(timeout_ms, PENGVIN_HTTP_MOST_TIMEOUT_MS));
-    const uint64_t clampedCap = std::max<uint64_t>(1u, std::min<uint64_t>(body_cap, PENGVIN_HTTP_MOST_BODY));
+        struct WaitCtx {
+            std::mutex mx;
+            std::condition_variable cv;
+            bool done = false;
+            int32_t error = 0;
+            uint32_t status = 0;
+            uint32_t flags = 0;
+            std::string body;
+        } ctx;
 
-    pengvin_http_get_t req{};
-    req.size = sizeof(req);
-    req.timeout_ms = clampedTimeout;
-    req.connect_timeout_ms = std::min<uint32_t>(clampedTimeout, 10000u);
-    req.url = pengvin_utf8_t{reinterpret_cast<const uint8_t*>(url), strlen(url)};
-    if (headers && headers[0]) {
-        req.headers = pengvin_utf8_t{reinterpret_cast<const uint8_t*>(headers), strlen(headers)};
+        auto doneCb = [](uintptr_t user, int64_t /*handle*/, const pengvin_http_answer_t* ans) {
+            try {
+                auto* w = reinterpret_cast<WaitCtx*>(user);
+                std::lock_guard<std::mutex> lk(w->mx);
+                if (ans) {
+                    w->error = ans->error;
+                    w->status = ans->status;
+                    w->flags = ans->flags;
+                    if (ans->body && ans->len > 0) {
+                        w->body.assign(reinterpret_cast<const char*>(ans->body), size_t(ans->len));
+                    }
+                } else {
+                    w->error = -EIO;
+                }
+                w->done = true;
+                w->cv.notify_all();
+            } catch (...) {
+            }
+        };
+
+        const uint32_t clampedTimeout = std::max<uint32_t>(1u, std::min<uint32_t>(timeout_ms, PENGVIN_HTTP_MOST_TIMEOUT_MS));
+        const uint64_t clampedCap = std::max<uint64_t>(1u, std::min<uint64_t>(body_cap, PENGVIN_HTTP_MOST_BODY));
+
+        pengvin_http_get_t req{};
+        req.size = sizeof(req);
+        req.timeout_ms = clampedTimeout;
+        req.connect_timeout_ms = std::min<uint32_t>(clampedTimeout, 10000u);
+        req.url = pengvin_utf8_t{reinterpret_cast<const uint8_t*>(url), strlen(url)};
+        if (headers && headers[0]) {
+            req.headers = pengvin_utf8_t{reinterpret_cast<const uint8_t*>(headers), strlen(headers)};
+        }
+        req.body_cap = clampedCap;
+        req.done = doneCb;
+        req.user = reinterpret_cast<uintptr_t>(&ctx);
+
+        const int64_t handle = h->http.get(h->ctx, &req);
+        if (handle <= 0) return int(handle);
+
+        std::unique_lock<std::mutex> lk(ctx.mx);
+        while (!ctx.done && !g_shutting_down.load(std::memory_order_acquire)) {
+            ctx.cv.wait_for(lk, std::chrono::milliseconds(100));
+        }
+        const bool finished = ctx.done;
+        lk.unlock();
+
+        if (!finished) {
+            if (h->http.cancel) h->http.cancel(h->ctx, handle);
+            return -ECANCELED;
+        }
+        if (ctx.error != 0) return int(ctx.error);
+        if (ctx.flags & PENGVIN_HTTP_TRUNCATED) return -EOVERFLOW;
+        if (out_status) *out_status = ctx.status;
+        if (out_body && out_len) {
+            char* buf = static_cast<char*>(malloc(ctx.body.size() + 1));
+            if (!buf) return -ENOMEM;
+            if (!ctx.body.empty()) memcpy(buf, ctx.body.data(), ctx.body.size());
+            buf[ctx.body.size()] = '\0';
+            *out_body = buf;
+            *out_len = ctx.body.size();
+        }
+        return 0;
+    } catch (...) {
+        return -EIO;
     }
-    req.body_cap = clampedCap;
-    req.done = doneCb;
-    req.user = reinterpret_cast<uintptr_t>(&ctx);
-
-    const int64_t handle = h->http.get(h->ctx, &req);
-    if (handle <= 0) return int(handle);
-
-    std::unique_lock<std::mutex> lk(ctx.mx);
-    while (!ctx.done && !g_shutting_down.load(std::memory_order_acquire)) {
-        ctx.cv.wait_for(lk, std::chrono::milliseconds(100));
-    }
-    const bool finished = ctx.done;
-    lk.unlock();
-
-    if (!finished) {
-        if (h->http.cancel) h->http.cancel(h->ctx, handle);
-        return -ECANCELED;
-    }
-    if (ctx.error != 0) return int(ctx.error);
-    if (ctx.flags & PENGVIN_HTTP_TRUNCATED) return -EOVERFLOW;
-    if (out_status) *out_status = ctx.status;
-    if (out_body && out_len) {
-        char* buf = static_cast<char*>(malloc(ctx.body.size() + 1));
-        if (!buf) return -ENOMEM;
-        if (!ctx.body.empty()) memcpy(buf, ctx.body.data(), ctx.body.size());
-        buf[ctx.body.size()] = '\0';
-        *out_body = buf;
-        *out_len = ctx.body.size();
-    }
-    return 0;
 }
 
 // ===========================================================================
@@ -2502,7 +2548,12 @@ VH_API void showNotification(const char* utf8) {
 }
 
 extern "C" size_t chaos_format_timestamp(char* out, size_t cap) {
-    return vkfx::formatTimestamp(out, cap);
+    try {
+        return vkfx::formatTimestamp(out, cap);
+    } catch (...) {
+        if (out && cap > 0) out[0] = '\0';
+        return 0;
+    }
 }
 
 VH_API void logLine(const char* utf8) {
@@ -4049,35 +4100,58 @@ VH_API bool vhRunActionFiber(void (*fn)(void*), void* user) {
 // ---- Chaos VI PengVIn helpers ---------------------------------------------
 
 extern "C" bool chaos_pengvin_is_readable(uint64_t addr, size_t len) {
-    return readable(addr, len);
+    try {
+        return readable(addr, len);
+    } catch (...) {
+        return false;
+    }
 }
 
 extern "C" bool chaos_pengvin_read(uint64_t addr, void* out, size_t len) {
-    return rd(addr, out, len);
+    try {
+        return rd(addr, out, len);
+    } catch (...) {
+        return false;
+    }
 }
 
 extern "C" bool chaos_pengvin_write(uint64_t addr, const void* data, size_t len) {
-    return wr(addr, data, len);
+    try {
+        return wr(addr, data, len);
+    } catch (...) {
+        return false;
+    }
 }
 
 extern "C" bool chaos_pengvin_run_guarded(void (*fn)(uintptr_t), uintptr_t arg) {
-    const auto* h = g_host.load(std::memory_order_acquire);
-    if (h && h->memory_ext.run_guarded) {
-        uint32_t sig = 0;
-        uintptr_t fault_addr = 0;
-        return h->memory_ext.run_guarded(h->memory_ext.ctx, fn, arg, &sig, &fault_addr);
+    try {
+        const auto* h = g_host.load(std::memory_order_acquire);
+        if (h && h->memory_ext.run_guarded) {
+            uint32_t sig = 0;
+            uintptr_t fault_addr = 0;
+            return h->memory_ext.run_guarded(h->memory_ext.ctx, fn, arg, &sig, &fault_addr);
+        }
+        if (fn) fn(arg);
+        return true;
+    } catch (...) {
+        return false;
     }
-    if (fn) fn(arg);
-    return true;
 }
 
 extern "C" bool chaos_pengvin_is_key_down(uint8_t vk) {
-    return vhIsKeyDown(vk);
+    try {
+        return vhIsKeyDown(vk);
+    } catch (...) {
+        return false;
+    }
 }
 
 extern "C" void chaos_pengvin_sync_input(bool menu_open, bool text_input) {
-    g_menu_open.store(menu_open, std::memory_order_release);
-    g_text_input.store(text_input, std::memory_order_release);
+    try {
+        g_menu_open.store(menu_open, std::memory_order_release);
+        g_text_input.store(text_input, std::memory_order_release);
+    } catch (...) {
+    }
 }
 
 extern "C" const char* chaos_pengvin_mod_dir() {
@@ -4089,20 +4163,33 @@ extern "C" const char* chaos_pengvin_data_dir() {
 }
 
 extern "C" bool chaos_pengvin_format_action(uint32_t action_id, char* out, size_t cap) {
-    if (!out || cap == 0) return false;
-    out[0] = '\0';
-    const auto* h = g_host.load(std::memory_order_acquire);
-    if (!h || !action_id || !h->actions_ext.format_binding) return false;
-    const size_t n = h->actions_ext.format_binding(h->actions_ext.ctx, action_id, reinterpret_cast<uint8_t*>(out), cap - 1);
-    out[std::min(n, cap - 1)] = '\0';
-    return n > 0;
+    try {
+        if (!out || cap == 0) return false;
+        out[0] = '\0';
+        const auto* h = g_host.load(std::memory_order_acquire);
+        if (!h || !action_id || !h->actions_ext.format_binding) return false;
+        const size_t n = h->actions_ext.format_binding(h->actions_ext.ctx, action_id, reinterpret_cast<uint8_t*>(out), cap - 1);
+        out[std::min(n, cap - 1)] = '\0';
+        return n > 0;
+    } catch (...) {
+        if (out && cap > 0) out[0] = '\0';
+        return false;
+    }
 }
 
 extern "C" bool chaos_pengvin_spawn_worker(void (*fn)(void*), void* user) {
-    return vhRunActionFiber(fn, user);
+    try {
+        return vhRunActionFiber(fn, user);
+    } catch (...) {
+        return false;
+    }
 }
 
 extern "C" uint64_t chaos_pengvin_title_tls_block() {
-    const auto* h = g_host.load(std::memory_order_acquire);
-    return (h && h->memory.title_tls_block) ? static_cast<uint64_t>(h->memory.title_tls_block()) : 0;
+    try {
+        const auto* h = g_host.load(std::memory_order_acquire);
+        return (h && h->memory.title_tls_block) ? static_cast<uint64_t>(h->memory.title_tls_block()) : 0;
+    } catch (...) {
+        return 0;
+    }
 }

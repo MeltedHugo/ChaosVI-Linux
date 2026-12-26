@@ -22,6 +22,7 @@ extern "C" int chaos_bridge_connect_twitch();
 extern "C" int chaos_bridge_connect_proxy();
 extern "C" void chaos_bridge_set_state(int vkcapture_wanted, int twitch_wanted, int http_port,
                                        int github_wanted, const char* owncast_host, int owncast_port);
+extern "C" void chaos_bridge_stop_game_relays(void);
 extern "C" int vh_host_listen_loopback(uint16_t port, uint32_t backlog, uint16_t* out_port);
 extern "C" int vh_host_http_get(const char* url, const char* headers, uint32_t timeout_ms, uint64_t body_cap,
                                 uint32_t* out_status, char** out_body, size_t* out_len);
@@ -40,6 +41,7 @@ inline void applyBridgeProxy(CURL* curl) {
     curl_easy_setopt(curl, CURLOPT_OPENSOCKETFUNCTION, bridgeOpenSocketCb);
     curl_easy_setopt(curl, CURLOPT_SOCKOPTFUNCTION, bridgeSockOptCb);
 }
+static std::atomic<bool> g_curlInitialized{false};
 // v0.14.0: effects come from Lua packs only (C++ pack DLLs are no longer loaded). An effect a Lua file adds is
 // described by this, as the old C++ pack header did.
 enum ChaosLength { CHAOS_INSTANT = 0, CHAOS_SHORT = 1, CHAOS_LONG = 2, CHAOS_META = 3 };
@@ -5860,10 +5862,15 @@ void chatThread() {
     g_chatRunning = false;
 }
 
-void ensureThread(std::atomic<bool>& running, void (*fn)()) {
+std::mutex g_thrMx;
+std::thread g_chatThread, g_owncastThread, g_srvThread;
+
+void ensureThread(std::atomic<bool>& running, std::thread& slot, void (*fn)()) {
+    std::lock_guard<std::mutex> lk(g_thrMx);
     if (running || g_chatStop) return;
+    if (slot.joinable()) slot.join();
     running = true;
-    std::thread(fn).detach();
+    slot = std::thread(fn);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -6679,7 +6686,10 @@ double g_autoSince = -1;
 bool g_failSafety = true, g_safetyHold = false;
 double g_safetyClearSince = -1.0;
 void drawPicker();
-namespace ws { void tick(); }  // v0.13.6: workshop.inc, below
+namespace ws {
+void tick();
+void shutdown();
+}  // v0.13.6: workshop.inc, below
 // v0.14.7: the game routines the effects use are found once, the first time you're in the game. (Until now that
 // happened inside the "can it start now?" checks; with those gone, Big Head Mode found no character to change.)
 void setupOnce() {
@@ -6815,9 +6825,9 @@ void KEROSENE_CALL onTick(void*, double dt) {
     g_heartbeat = GetTickCount();
     setupOnce();
     hotkeyTick();
-    if (g_chatWanted) ensureThread(g_chatRunning, chatThread);
-    if (g_owncastWanted) ensureThread(g_owncastRunning, owncastThread);
-    if (g_srvWanted) ensureThread(g_srvRunning, srvThread);
+    if (g_chatWanted) ensureThread(g_chatRunning, g_chatThread, chatThread);
+    if (g_owncastWanted) ensureThread(g_owncastRunning, g_owncastThread, owncastThread);
+    if (g_srvWanted) ensureThread(g_srvRunning, g_srvThread, srvThread);
     const int gt = MISC::GET_GAME_TIMER();
     static int g_lastGameTimer = -1;
     static double g_gtStallSince = -1.0;
@@ -8343,92 +8353,131 @@ void workerMain(void*) {
 }  // namespace
 
 extern "C" void chaos_init_once() {
-    g_chatStop = false;
-    setup();
-    chaos_pengvin_spawn_worker(workerMain, nullptr);
+    try {
+        g_chatStop = false;
+        if (!g_curlInitialized.exchange(true, std::memory_order_acq_rel)) {
+            curl_global_init(CURL_GLOBAL_DEFAULT);
+        }
+        setup();
+        chaos_pengvin_spawn_worker(workerMain, nullptr);
+    } catch (...) {
+    }
 }
 
 extern "C" void chaos_tick(double dt) {
-    const double clamped = std::min(0.25, std::max(0.0, dt));
-    onTick(nullptr, clamped);
-    chaos_pengvin_sync_input(menu::g_open || g_pickerOpen,
-                             menu::g_edit != 0 || (g_pickerOpen && (g_pickerSearchActive || g_bindWait >= 0)));
+    try {
+        const double clamped = std::min(0.25, std::max(0.0, dt));
+        onTick(nullptr, clamped);
+        chaos_pengvin_sync_input(menu::g_open || g_pickerOpen,
+                                 menu::g_edit != 0 || (g_pickerOpen && (g_pickerSearchActive || g_bindWait >= 0)));
+    } catch (...) {
+    }
 }
 
 extern "C" void chaos_on_key(uint8_t vk, bool down, uint16_t repeats, uint8_t modifiers) {
-    const bool isCtrl = (modifiers & 0x01) != 0;   // PENGVIN_MOD_CTRL  = 1 << 0
-    const bool isShift = (modifiers & 0x02) != 0;  // PENGVIN_MOD_SHIFT = 1 << 1
-    const bool isAlt = (modifiers & 0x04) != 0;    // PENGVIN_MOD_ALT   = 1 << 2
-    g_ctrlDown = isCtrl;
-    g_shiftDown = isShift;
-    onKey(static_cast<DWORD>(vk), repeats, 0, FALSE, isAlt ? TRUE : FALSE, repeats > 0 ? TRUE : FALSE, down ? FALSE : TRUE);
+    try {
+        const bool isCtrl = (modifiers & 0x01) != 0;   // PENGVIN_MOD_CTRL  = 1 << 0
+        const bool isShift = (modifiers & 0x02) != 0;  // PENGVIN_MOD_SHIFT = 1 << 1
+        const bool isAlt = (modifiers & 0x04) != 0;    // PENGVIN_MOD_ALT   = 1 << 2
+        g_ctrlDown = isCtrl;
+        g_shiftDown = isShift;
+        onKey(static_cast<DWORD>(vk), repeats, 0, FALSE, isAlt ? TRUE : FALSE, repeats > 0 ? TRUE : FALSE, down ? FALSE : TRUE);
+    } catch (...) {
+    }
 }
 
 extern "C" void chaos_default_hotkeys(uint8_t* vks, uint8_t* mods) {
-    if (!vks || !mods) return;
-    int codes[ACT_COUNT] = {g_hkChaos, g_hkMenu, g_hkList, g_hkPause, g_hkRandom};
-    static const char* const kIniKeys[ACT_COUNT] = {
-        "Chaos VI Settings/Chaos Mode Key",
-        "Chaos VI Settings/Menu Key",
-        "Chaos VI Settings/Effect List Key",
-        "Chaos VI Settings/Pause Chaos Key",
-        "Chaos VI Settings/Random Effect Key",
-    };
-    auto scanFile = [&](const std::wstring& path) {
-        FILE* f = _wfopen(path.c_str(), L"rb");
-        if (!f) return false;
-        char line[2048];
-        bool swapped = false;
-        std::string rawMenu, rawList;
-        while (fgets(line, sizeof line, f)) {
-            std::string s = line;
-            while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
-            if (s.empty() || s[0] == '#') continue;
-            const size_t eq = s.find('=');
-            if (eq == std::string::npos) continue;
-            const std::string k = s.substr(0, eq), v = s.substr(eq + 1);
-            if (k == "Chaos VI Settings/_keys_swapped") swapped = true;
-            if (k == kIniKeys[ACT_MENU]) rawMenu = v;
-            if (k == kIniKeys[ACT_LIST]) rawList = v;
-            for (int a = 0; a < ACT_COUNT; ++a)
-                if (k == kIniKeys[a]) codes[a] = atoi(v.c_str());
+    try {
+        if (!vks || !mods) return;
+        int codes[ACT_COUNT] = {g_hkChaos, g_hkMenu, g_hkList, g_hkPause, g_hkRandom};
+        static const char* const kIniKeys[ACT_COUNT] = {
+            "Chaos VI Settings/Chaos Mode Key",
+            "Chaos VI Settings/Menu Key",
+            "Chaos VI Settings/Effect List Key",
+            "Chaos VI Settings/Pause Chaos Key",
+            "Chaos VI Settings/Random Effect Key",
+        };
+        auto scanFile = [&](const std::wstring& path) {
+            FILE* f = _wfopen(path.c_str(), L"rb");
+            if (!f) return false;
+            char line[2048];
+            bool swapped = false;
+            std::string rawMenu, rawList;
+            while (fgets(line, sizeof line, f)) {
+                std::string s = line;
+                while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+                if (s.empty() || s[0] == '#') continue;
+                const size_t eq = s.find('=');
+                if (eq == std::string::npos) continue;
+                const std::string k = s.substr(0, eq), v = s.substr(eq + 1);
+                if (k == "Chaos VI Settings/_keys_swapped") swapped = true;
+                if (k == kIniKeys[ACT_MENU]) rawMenu = v;
+                if (k == kIniKeys[ACT_LIST]) rawList = v;
+                for (int a = 0; a < ACT_COUNT; ++a)
+                    if (k == kIniKeys[a]) codes[a] = atoi(v.c_str());
+            }
+            fclose(f);
+            if (!swapped) {
+                const std::string oldMenu = std::to_string(VK_OEM_COMMA | menu::kKeyCtrl), oldList = std::to_string(VK_OEM_PERIOD | menu::kKeyCtrl);
+                if (rawMenu == oldMenu) codes[ACT_MENU] = VK_OEM_PERIOD | menu::kKeyCtrl;
+                if (rawList == oldList) codes[ACT_LIST] = VK_OEM_COMMA | menu::kKeyCtrl;
+            }
+            return true;
+        };
+        if (!scanFile(menu::iniPath())) scanFile(menu::pluginDir() + L"ChaosVI.ini");
+        for (int a = 0; a < ACT_COUNT; ++a) {
+            const int c = codes[a];
+            vks[a] = uint8_t(c & 0xFF);
+            mods[a] = ((c & menu::kKeyCtrl) ? 0x01 : 0) | ((c & menu::kKeyShift) ? 0x02 : 0);
         }
-        fclose(f);
-        if (!swapped) {
-            const std::string oldMenu = std::to_string(VK_OEM_COMMA | menu::kKeyCtrl), oldList = std::to_string(VK_OEM_PERIOD | menu::kKeyCtrl);
-            if (rawMenu == oldMenu) codes[ACT_MENU] = VK_OEM_PERIOD | menu::kKeyCtrl;
-            if (rawList == oldList) codes[ACT_LIST] = VK_OEM_COMMA | menu::kKeyCtrl;
-        }
-        return true;
-    };
-    if (!scanFile(menu::iniPath())) scanFile(menu::pluginDir() + L"ChaosVI.ini");
-    for (int a = 0; a < ACT_COUNT; ++a) {
-        const int c = codes[a];
-        vks[a] = uint8_t(c & 0xFF);
-        mods[a] = ((c & menu::kKeyCtrl) ? 0x01 : 0) | ((c & menu::kKeyShift) ? 0x02 : 0);
+    } catch (...) {
     }
 }
 
 extern "C" void chaos_set_action_ids(uint32_t toggle_chaos, uint32_t toggle_menu, uint32_t toggle_list,
                                      uint32_t pause_chaos, uint32_t random_fx) {
-    const uint32_t ids[ACT_COUNT] = {toggle_chaos, toggle_menu, toggle_list, pause_chaos, random_fx};
-    for (int a = 0; a < ACT_COUNT; ++a) g_actionIds[a].store(ids[a], std::memory_order_release);
+    try {
+        const uint32_t ids[ACT_COUNT] = {toggle_chaos, toggle_menu, toggle_list, pause_chaos, random_fx};
+        for (int a = 0; a < ACT_COUNT; ++a) g_actionIds[a].store(ids[a], std::memory_order_release);
+    } catch (...) {
+    }
 }
 
 extern "C" void chaos_trigger_action(uint32_t slot) {
-    if (slot < uint32_t(ACT_COUNT)) g_pendingActions.fetch_or(1u << slot, std::memory_order_release);
+    try {
+        if (slot < uint32_t(ACT_COUNT)) g_pendingActions.fetch_or(1u << slot, std::memory_order_release);
+    } catch (...) {
+    }
 }
 
 extern "C" void chaos_shutdown() {
-    g_chatStop = true;
-    g_chatWanted = false;
-    g_owncastWanted = false;
-    g_srvWanted = false;
-    g_fallbackGithubProxy = false;
-    syncBridgeConfig();
-    if (menu::g_dirty) {
-        menu::g_dirty = false;
-        menu::writeIni();
+    try {
+        g_chatStop = true;
+        g_chatWanted = false;
+        g_owncastWanted = false;
+        g_srvWanted = false;
+        g_fallbackGithubProxy = false;
+        syncBridgeConfig();
+        std::thread ch, oc, sr;
+        {
+            std::lock_guard<std::mutex> lk(g_thrMx);
+            ch = std::move(g_chatThread);
+            oc = std::move(g_owncastThread);
+            sr = std::move(g_srvThread);
+        }
+        if (ch.joinable()) ch.join();
+        if (oc.joinable()) oc.join();
+        if (sr.joinable()) sr.join();
+        ws::shutdown();
+        chaos_bridge_stop_game_relays();
+        if (menu::g_dirty) {
+            menu::g_dirty = false;
+            menu::writeIni();
+        }
+        onUnload();
+        if (g_curlInitialized.exchange(false, std::memory_order_acq_rel)) {
+            curl_global_cleanup();
+        }
+    } catch (...) {
     }
-    onUnload();
 }

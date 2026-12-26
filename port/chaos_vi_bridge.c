@@ -49,7 +49,10 @@
 #define MAX_TWITCH_CONNS 4
 #define MAX_PROXY_CONNS 16
 
-static char g_dir[256];
+#define BRIDGE_SUN_PATH_MAX (sizeof(((struct sockaddr_un *)0)->sun_path))
+#define BRIDGE_DIR_MAX 88
+
+static char g_dir[BRIDGE_SUN_PATH_MAX];
 static atomic_int g_stop_all = 0;
 static atomic_int g_active_total = 0;
 static atomic_int g_active_vk = 0;
@@ -76,8 +79,18 @@ static struct svc_ctrl g_svc_tw = {.mx = PTHREAD_MUTEX_INITIALIZER, .stop_pipe =
 static struct svc_ctrl g_svc_ht = {.mx = PTHREAD_MUTEX_INITIALIZER, .stop_pipe = {-1, -1}};
 static struct svc_ctrl g_svc_px = {.mx = PTHREAD_MUTEX_INITIALIZER, .stop_pipe = {-1, -1}};
 
-static void sock_path(char *dst, size_t cap, const char *name) {
-    snprintf(dst, cap, "%s/%s", g_dir, name);
+static int sock_path(char *dst, size_t cap, const char *name) {
+    size_t dlen = strlen(g_dir);
+    size_t nlen = strlen(name);
+    size_t max_cap = cap < BRIDGE_SUN_PATH_MAX ? cap : BRIDGE_SUN_PATH_MAX;
+    if (dlen + 1 + nlen >= max_cap) {
+        if (cap > 0) dst[0] = '\0';
+        return -1;
+    }
+    memcpy(dst, g_dir, dlen);
+    dst[dlen] = '/';
+    memcpy(dst + dlen + 1, name, nlen + 1);
+    return 0;
 }
 
 static int verify_private_dir(const char *path) {
@@ -470,8 +483,8 @@ static void *vkcapture_worker(void *arg) {
 
 static void *vkcapture_server(void *arg) {
     struct svc_ctrl *svc = (struct svc_ctrl *)arg;
-    char spath[300];
-    sock_path(spath, sizeof(spath), "vkcapture.sock");
+    char spath[BRIDGE_SUN_PATH_MAX];
+    if (sock_path(spath, sizeof(spath), "vkcapture.sock") != 0) return NULL;
     int lfd = listen_unix_path(spath, 8);
     if (lfd < 0) return NULL;
 
@@ -547,8 +560,11 @@ static void *http_server(void *arg) {
     int lfd = listen_host_loopback(port);
     if (lfd < 0) return NULL;
 
-    char relay_sock[300];
-    sock_path(relay_sock, sizeof(relay_sock), "http-relay.sock");
+    char relay_sock[BRIDGE_SUN_PATH_MAX];
+    if (sock_path(relay_sock, sizeof(relay_sock), "http-relay.sock") != 0) {
+        close(lfd);
+        return NULL;
+    }
 
     int stop_fd = svc->stop_pipe[0];
     while (!atomic_load(&g_stop_all)) {
@@ -618,8 +634,8 @@ static void *twitch_connect_worker(void *arg) {
 
 static void *twitch_server(void *arg) {
     struct svc_ctrl *svc = (struct svc_ctrl *)arg;
-    char spath[300];
-    sock_path(spath, sizeof(spath), "twitch.sock");
+    char spath[BRIDGE_SUN_PATH_MAX];
+    if (sock_path(spath, sizeof(spath), "twitch.sock") != 0) return NULL;
     int lfd = listen_unix_path(spath, 8);
     if (lfd < 0) return NULL;
 
@@ -809,8 +825,8 @@ fail:
 
 static void *proxy_server(void *arg) {
     struct svc_ctrl *svc = (struct svc_ctrl *)arg;
-    char spath[300];
-    sock_path(spath, sizeof(spath), "proxy.sock");
+    char spath[BRIDGE_SUN_PATH_MAX];
+    if (sock_path(spath, sizeof(spath), "proxy.sock") != 0) return NULL;
     int lfd = listen_unix_path(spath, 16);
     if (lfd < 0) return NULL;
 
@@ -965,8 +981,8 @@ static void handle_ctrl_cmd(const char *line, char *reply, size_t rcap) {
 
 static void *ctrl_server(void *arg) {
     (void)arg;
-    char spath[300];
-    sock_path(spath, sizeof(spath), "ctrl.sock");
+    char spath[BRIDGE_SUN_PATH_MAX];
+    if (sock_path(spath, sizeof(spath), "ctrl.sock") != 0) return NULL;
     int lfd = listen_unix_path(spath, 8);
     if (lfd < 0) return NULL;
 
@@ -1010,7 +1026,7 @@ static void *ctrl_server(void *arg) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2 || strlen(argv[1]) >= sizeof(g_dir) - 32) return 2;
+    if (argc < 2 || strlen(argv[1]) > BRIDGE_DIR_MAX) return 2;
     int start_vk = 0;
     for (int i = 2; i < argc; ++i) {
         if (strcmp(argv[i], "--vkcapture") == 0) start_vk = 1;

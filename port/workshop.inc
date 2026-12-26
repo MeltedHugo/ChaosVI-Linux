@@ -220,6 +220,9 @@ size_t curlWriteCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
     ctx->out->append(ptr, n);
     return n;
 }
+int curlAbortCb(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return g_chatStop.load(std::memory_order_acquire) ? 1 : 0;
+}
 bool httpGetFrom(const wchar_t* host, const std::string& path, size_t maxBytes, std::string& out, std::string& err) {
     out.clear();
     const std::string url = "https://" + wideToUtf8(host) + path;
@@ -251,6 +254,8 @@ bool httpGetFrom(const wchar_t* host, const std::string& path, size_t maxBytes, 
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, curlAbortCb);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCb);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
     const CURLcode rc = curl_easy_perform(curl);
@@ -377,10 +382,31 @@ void jobMain(Job* job) {
     }
     g_busy = false;
 }
+std::mutex g_jobThrMx;
+std::thread g_jobThread;
+
 bool start(Job* job) {
-    if (g_busy.exchange(true)) { delete job; return false; }
-    std::thread([job]() { jobMain(job); }).detach();
+    std::lock_guard<std::mutex> lk(g_jobThrMx);
+    if (g_chatStop.load(std::memory_order_acquire)) {
+        delete job;
+        return false;
+    }
+    if (g_busy.exchange(true)) {
+        delete job;
+        return false;
+    }
+    if (g_jobThread.joinable()) g_jobThread.join();
+    g_jobThread = std::thread([job]() { jobMain(job); });
     return true;
+}
+
+void shutdown() {
+    std::thread th;
+    {
+        std::lock_guard<std::mutex> lk(g_jobThrMx);
+        th = std::move(g_jobThread);
+    }
+    if (th.joinable()) th.join();
 }
 
 // ---- the pages ----
