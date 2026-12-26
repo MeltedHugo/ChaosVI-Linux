@@ -31,7 +31,7 @@ Build Chaos VI and install it directly into PengVIn's mod directory.
 Options:
   --release, -r   Build libchaos_vi.so with --release (default)
   --quick,   -q   Build libchaos_vi.so with --profile quick (faster dev rebuilds)
-  --lua-only,-l   Only sync effects/ and mod.toml (skip C++/Rust compilation)
+  --lua-only,-l   Only sync effects/, mod.toml, icons, and README (skip C++/Rust compilation)
   --bridge,  -b   Force rebuild of chaos-vi-bridge
   --help,    -h   Show this help
 
@@ -77,6 +77,15 @@ fi
 install -m 644 "$ROOT/mod.toml" "$MOD_DIR/mod.toml"
 if [[ "$WAS_ENABLED" -eq 1 ]]; then
     sed -i 's/^enabled = false$/enabled = true/' "$MOD_DIR/mod.toml"
+fi
+if [[ -f "$ROOT/icon.png" ]]; then
+    install -m 644 "$ROOT/icon.png" "$MOD_DIR/icon.png"
+fi
+if [[ -f "$ROOT/icon-lg.png" ]]; then
+    install -m 644 "$ROOT/icon-lg.png" "$MOD_DIR/icon-lg.png"
+fi
+if [[ -f "$ROOT/README.md" ]]; then
+    install -m 644 "$ROOT/README.md" "$MOD_DIR/README.md"
 fi
 rm -rf "$MOD_DIR/ChaosVI/effects/Chaos VI" "$MOD_DIR/ChaosVI/effects/ChaosModV Classics"
 for pack_dir in "$ROOT/effects"/*/; do
