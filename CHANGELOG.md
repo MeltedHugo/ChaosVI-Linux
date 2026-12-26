@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
-- **Mod Icon & README Banner:** Added a `40×40` pixel-art [icon.png](icon.png) for the PengVIn Mods list and [icon-lg.png](icon-lg.png) banner at the top of `README.md`, and updated `install.sh` and `.github/workflows/release.yml` to sync/package both icons (plus `README.md` in `install.sh`).
+- **Mod Icon & README Banner:** Added a `40×40` pixel-art [icon.png](icon.png) for the PengVIn Mods list (synced/packaged by `install.sh` and `.github/workflows/release.yml`) and a GitHub README-only [icon-lg.png](icon-lg.png) banner at the top of `README.md`.
 - **Vulkan Shader Source:** Shipped `port/screen_fx.comp` GLSL source alongside the compiled pre-upscale post-process SPIR-V shader.
 
 ### Security
