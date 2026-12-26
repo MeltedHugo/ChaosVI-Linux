@@ -7352,7 +7352,10 @@ KeroItem g_pickItem = 0;  // the main page's Effect list (Trigger Selected Effec
 std::vector<std::string> g_cats, g_packNames;  // the categories and packs, in the order the effects have them, built-in first
 void buildEffectRows();
 void KEROSENE_CALL onReloadEffects(void*);
-constexpr const char* kVersion = "0.14.10";  // v0.13.6: here so the update check (workshop.inc) can read it
+#ifndef CHAOS_VI_VERSION
+#define CHAOS_VI_VERSION "0.21.0"
+#endif
+constexpr const char* kVersion = CHAOS_VI_VERSION;  // synced from Cargo.toml via build.rs so update check & UI stay current
 #include "workshop.inc"  // v0.13.6: browsing and installing packs from the Chaos VI Workshop
 #include "owncast.inc"   // Owncast chat voting via host CONNECT proxy
 bool g_pickerOpen = false;
@@ -7987,9 +7990,9 @@ void setup() {
         menu::item_set_saved(menu::add_toggle(dev, "Show Splash Screen", "The \"Chaos VI by Ghostdudes\" splash when Chaos Mode comes on.", 1,
             onSplash, nullptr), 1);
         menu::add_header(dev, "Updates");
-        menu::add_action(dev, "Check for Updates", "Asks GitHub for the newest Chaos VI release (github.com/Ghostdudes/Chaos-VI/releases) "
+        menu::add_action(dev, "Check for Updates", "Asks GitHub for the newest Chaos VI Linux release (github.com/MeltedHugo/ChaosVI-Linux/releases) "
             "and says whether it's newer than yours. Nothing is downloaded or installed.", ws::onCheckUpdates, nullptr);
-        menu::add_info(dev, "Latest Release", "What the last check found. Downloads are on github.com/Ghostdudes/Chaos-VI/releases.",
+        menu::add_info(dev, "Latest Release", "What the last check found. Downloads are on github.com/MeltedHugo/ChaosVI-Linux/releases.",
             ws::onLatest, nullptr);
         menu::add_header(dev, "About");
         menu::add_info(dev, "Version", "The Chaos VI you're running.", onVersionInfo, nullptr);

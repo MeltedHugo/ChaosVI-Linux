@@ -343,7 +343,7 @@ void jobMain(Job* job) {
     if (job->kind == 1) {
         r.ok = httpGet(std::string(kRepo) + "index.json", kMaxIndex, r.body, r.err);
     } else if (job->kind == 3) {
-        r.ok = httpGetFrom(L"api.github.com", "/repos/Ghostdudes/Chaos-VI/releases/latest", 1u << 20, r.body, r.err);
+        r.ok = httpGetFrom(L"api.github.com", "/repos/MeltedHugo/ChaosVI-Linux/releases/latest", 1u << 20, r.body, r.err);
     } else {
         const Pack& pk = job->pack;
         const std::wstring tmp = job->root + L".download-" + widen(pk.id), dest = job->root + widen(pk.id);
@@ -567,7 +567,7 @@ void updateResult(const Result& r) {
     const std::string v = tag[0] == 'v' || tag[0] == 'V' ? tag.substr(1) : tag;
     const int c = compareVersions(v, kVersion);
     g_latest = c > 0 ? v + " is out" : v + " (up to date)";
-    notify(c > 0 ? ("Chaos VI " + v + " is out (you have " + kVersion + "): github.com/Ghostdudes/Chaos-VI/releases").c_str()
+    notify(c > 0 ? ("Chaos VI " + v + " is out (you have " + kVersion + "): github.com/MeltedHugo/ChaosVI-Linux/releases").c_str()
                  : ("Chaos VI is up to date (" + std::string(kVersion) + ")").c_str());
     logLine(("chaos: update check: latest release " + tag + ", running " + kVersion).c_str());
 }

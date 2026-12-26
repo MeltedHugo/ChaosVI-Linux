@@ -22,7 +22,10 @@ fn cpp_build(root: &Path, std_ver: &str) -> cc::Build {
         .include(root.join("data"))
         .include(root.join("vendor/lua/src"))
         .define("PENGVIN_NATIVE", "1")
-        .define("LUA_USE_LINUX", None)
+        .define("LUA_USE_LINUX", None);
+    let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.21.0".to_owned());
+    let ver_define = format!("\"{pkg_version}\"");
+    b.define("CHAOS_VI_VERSION", ver_define.as_str())
         .flag("-g1")
         .flag("-fno-omit-frame-pointer")
         .flag("-fno-gnu-unique")
@@ -154,10 +157,7 @@ fn main() {
         .compile_intermediates();
 
     // 6. Compile native PengVIn ABI v1 ViceHook host bridge and bundle everything.
-    let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.21.0".to_owned());
-    let ver_define = format!("\"{pkg_version}\"");
     cpp_build(&root, "c++20")
-        .define("CHAOS_VI_VERSION", ver_define.as_str())
         .file(root.join("port/vh_host.cpp"))
         .file(root.join("port/bridge_game.cpp"))
         .objects(lua_objs)
