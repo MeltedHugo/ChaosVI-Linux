@@ -1281,10 +1281,16 @@ void open() {
         luaL_requiref(L, l.name, l.func, 1);
         lua_pop(L, 1);
     }
-    for (const char* gone : {"dofile", "loadfile", "collectgarbage"}) {  // no files; the collector is Chaos VI's
+    for (const char* gone : {"dofile", "loadfile", "load", "collectgarbage"}) {  // no files or dynamic/bytecode load; the collector is Chaos VI's
         lua_pushnil(L);
         lua_setglobal(L, gone);
     }
+    lua_getglobal(L, "string");
+    if (lua_istable(L, -1)) {
+        lua_pushnil(L);
+        lua_setfield(L, -2, "dump");
+    }
+    lua_pop(L, 1);
     lua_sethook(L, hook, LUA_MASKCOUNT, 100000);
     luaL_newmetatable(L, kEntityMeta);
     static const luaL_Reg em[] = {{"__eq", entEq}, {"__tostring", entStr}, {nullptr, nullptr}};
