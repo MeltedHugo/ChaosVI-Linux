@@ -1,7 +1,7 @@
 # Chaos VI Linux Port
 
 <p align="center">
-  <img src="icon-lg.png" alt="Chaos VI" width="220">
+  <img src="banner.jpg" alt="Chaos VI" width="100%">
 </p>
 
 A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghostdudes**) with stability guards, Vulkan post-process shaders, OBS integration, and streaming voting support.
