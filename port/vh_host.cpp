@@ -1251,12 +1251,16 @@ std::vector<void (*)()> g_unloadHandlers;
 
 // ---- PengVIn embedded metadata section ------------------------------------
 
+#ifndef CHAOS_VI_NAME
+#define CHAOS_VI_NAME "Chaos VI"
+#endif
+
 #ifndef CHAOS_VI_VERSION
 #define CHAOS_VI_VERSION "0.22.0"
 #endif
 
 constexpr char kJson[] =
-    "{\"name\":\"Chaos VI\",\"author\":\"Ghostdudes / Ember\",\"version\":\"" CHAOS_VI_VERSION "\","
+    "{\"name\":\"" CHAOS_VI_NAME "\",\"author\":\"Ghostdudes / Ember\",\"version\":\"" CHAOS_VI_VERSION "\","
     "\"description\":\"Chaos VI mod with 278 Lua effects, Twitch/Owncast voting, and OBS browser overlay. Ctrl+L toggles Chaos, Ctrl+. opens menu, Ctrl+, opens effect list.\"}";
 struct Metadata {
     char bytes[sizeof kJson - 1];

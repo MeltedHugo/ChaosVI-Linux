@@ -23,9 +23,21 @@ fn cpp_build(root: &Path, std_ver: &str) -> cc::Build {
         .include(root.join("vendor/lua/src"))
         .define("PENGVIN_NATIVE", "1")
         .define("LUA_USE_LINUX", None);
-    let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.21.0".to_owned());
-    let ver_define = format!("\"{pkg_version}\"");
+    let pkg_version = env::var("CHAOS_VI_VERSION_OVERRIDE")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.22.0".to_owned()));
+    let pkg_name = env::var("CHAOS_VI_NAME_OVERRIDE")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Chaos VI".to_owned());
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    let ver_define = format!("\"{}\"", esc(&pkg_version));
+    let name_define = format!("\"{}\"", esc(&pkg_name));
     b.define("CHAOS_VI_VERSION", ver_define.as_str())
+        .define("CHAOS_VI_NAME", name_define.as_str())
         .flag("-g1")
         .flag("-fno-omit-frame-pointer")
         .flag("-fno-gnu-unique")
@@ -114,7 +126,14 @@ fn main() {
     println!("cargo::rerun-if-changed=data");
     println!("cargo::rerun-if-changed=effects");
     println!("cargo::rerun-if-changed=Cargo.toml");
-    for var in ["CC", "CXX", "CFLAGS", "CXXFLAGS"] {
+    for var in [
+        "CC",
+        "CXX",
+        "CFLAGS",
+        "CXXFLAGS",
+        "CHAOS_VI_VERSION_OVERRIDE",
+        "CHAOS_VI_NAME_OVERRIDE",
+    ] {
         println!("cargo::rerun-if-env-changed={var}");
     }
 
