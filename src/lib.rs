@@ -181,6 +181,22 @@ fn resolve_bridge_binary(mod_dir: &Path, data_dir: &Path) -> io::Result<PathBuf>
     Ok(in_data)
 }
 
+fn resolve_fallback_mod_dir(home: &str, mod_id: &str) -> PathBuf {
+    let trimmed = mod_id.trim();
+    let safe_id = if !trimmed.is_empty()
+        && !trimmed.contains('/')
+        && !trimmed.contains('\\')
+        && !trimmed.contains('\0')
+        && trimmed != "."
+        && trimmed != ".."
+    {
+        trimmed
+    } else {
+        "chaos-vi"
+    };
+    PathBuf::from(home).join(".local/share/PengVIn/mods").join(safe_id)
+}
+
 #[cfg(not(test))]
 mod runtime {
     use std::ffi::{CString, c_char, c_int};
@@ -309,7 +325,7 @@ mod runtime {
                 PathBuf::from(s)
             } else {
                 let home = std::env::var("HOME").unwrap_or_default();
-                PathBuf::from(format!("{home}/.local/share/PengVIn/mods/chaos-vi"))
+                super::resolve_fallback_mod_dir(&home, host.mod_id())
             }
         };
         let data_dir = {
@@ -765,5 +781,21 @@ mod tests {
         let status = child.wait().unwrap();
         assert!(status.success());
         assert!(!ctrl_sock.exists());
+    }
+
+    #[test]
+    fn fallback_mod_dir_honors_safe_host_mod_id() {
+        assert_eq!(
+            resolve_fallback_mod_dir("/home/tester", "chaos-vi-dev"),
+            PathBuf::from("/home/tester/.local/share/PengVIn/mods/chaos-vi-dev")
+        );
+        assert_eq!(
+            resolve_fallback_mod_dir("/home/tester", ""),
+            PathBuf::from("/home/tester/.local/share/PengVIn/mods/chaos-vi")
+        );
+        assert_eq!(
+            resolve_fallback_mod_dir("/home/tester", "../escape"),
+            PathBuf::from("/home/tester/.local/share/PengVIn/mods/chaos-vi")
+        );
     }
 }
