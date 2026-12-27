@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- **README Banner:** Replaced the GitHub `README.md` header image with [banner.jpg](banner.jpg) (README-only) and removed the previous large icon file.
+
 ## [0.22.0] - 2026-12-26
 
 ### Added
