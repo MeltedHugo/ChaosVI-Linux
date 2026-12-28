@@ -5599,7 +5599,14 @@ bool isCutsceneDisruptive(const Effect& e) {
         "1HP", "Take Damage", "1% Chance of Death", "Ignite Player",
         "Stop", "Invert Current Velocity", "Wrong Way", "Freeze Car",
         "Public Transport", "YELLOW CAR", "Euro Truck Simulator", "Attach to Nearest Car",
-        "There Aren't Cougars in Missions"
+        "There Aren't Cougars in Missions",
+        "Slow Motion", "Bullet Time", "Superhot", "Random Game Speed",
+        "San Andreas Car Camera", "GTA 2", "Spin Cam", "Quake Pro", "Sick Cam",
+        "Goodbye", "Zoom Zoom Cam", "Forced Look Behind", "First Person",
+        "Zero Gravity", "Low Gravity", "Anti-Gravity Zone",
+        "Ped Rain", "Vehicle Rain", "Animal Rain",
+        "Fake Crash", "Autorun", "Forced Walk", "Forced Aim",
+        "Spawn Police", "Spawn Tanks", "Spawn Tug", "Spawn Jet", "Spawn Dumptruck", "Need a Taxi"
     };
     for (const char* n : kBlocked)
         if (strcmp(e.name, n) == 0) return true;
@@ -6949,33 +6956,58 @@ void KEROSENE_CALL onTick(void*, double dt) {
     const bool gameMenuPaused = g_gtStallSince >= 0.0 && (g_now - g_gtStallSince) >= 0.12;
     bool inTransition = false;
     static bool g_safetyStoppedWork = false;
+    static bool g_safetyDidHardReset = false;
     if (g_failSafety) {
         const bool noPlayer = !exists(self());
         const bool faded = CAM::IS_SCREEN_FADED_OUT() || CAM::IS_SCREEN_FADING_OUT();
         const bool loading = DLC::GET_IS_LOADING_SCREEN_ACTIVE();
         const bool dead = !noPlayer && (ENTITY::IS_ENTITY_DEAD(self()) || PLAYER::IS_PLAYER_DEAD(0));
-        const bool unsafe = noPlayer || faded || loading || dead;
+        const bool hardReset = noPlayer || dead;
+        const bool unsafe = hardReset || faded || loading;
         if (unsafe) {
             g_safetyClearSince = -1.0;
-            if (!g_safetyHold) {
+            const bool firstHold = !g_safetyHold;
+            if (firstHold || (hardReset && !g_safetyDidHardReset)) {
                 g_safetyHold = true;
                 const bool wasPaused = g_paused;
                 const bool hadWork = !g_active.empty() || g_gravOn || g_fly.on || g_ko.on || !g_tankCrews.empty() ||
                                      g_pee.on || g_peeBody.active || g_swapBusy || g_removeBusy || g_bomb.on;
-                g_safetyStoppedWork = hadWork;
-                ++g_cleanGen;
                 g_fly.on = false;
                 safeEnd();
                 g_ko.on = false;
                 g_thrown.clear();
                 g_selfAirborne = false;
                 g_bomb.on = false;
-                luapk::stopAllCos();
-                stopAll();
-                clearTanks();
-                g_paused = wasPaused;
                 MISC::SET_TIME_SCALE(1.0f);
-                if (hadWork) logLine("chaos: safety guard: stopped active effects during fade/death/loading");
+                if (hardReset) {
+                    g_safetyDidHardReset = true;
+                    g_safetyStoppedWork = hadWork;
+                    ++g_cleanGen;
+                    luapk::stopAllCos();
+                    stopAll();
+                    clearTanks();
+                    g_paused = wasPaused;
+                    if (hadWork) logLine("chaos: safety guard: stopped active effects on death/despawn");
+                } else {
+                    g_noPause = false;
+                    clearTanks();
+                    int stoppedDisruptive = 0;
+                    for (size_t k = g_active.size(); k-- > 0;) {
+                        const int idx = g_active[k].idx;
+                        if (isCutsceneDisruptive(kEffects[idx])) {
+                            luapk::stopCosForFx(idx);
+                            stopOne(k);
+                            ++stoppedDisruptive;
+                        }
+                    }
+                    g_safetyStoppedWork = stoppedDisruptive > 0 || !g_active.empty();
+                    if (stoppedDisruptive > 0 || !g_active.empty()) {
+                        char m[160];
+                        snprintf(m, sizeof m, "chaos: safety guard: fade/loading (%d disruptive stopped, %zu harmless kept)",
+                                 stoppedDisruptive, g_active.size());
+                        logLine(m);
+                    }
+                }
             }
             inTransition = true;
         } else if (g_safetyHold) {
@@ -6987,6 +7019,7 @@ void KEROSENE_CALL onTick(void*, double dt) {
                     inTransition = true;
                 } else {
                     g_safetyHold = false;
+                    g_safetyDidHardReset = false;
                     g_safetyClearSince = -1.0;
                     if (g_safetyStoppedWork) {
                         g_safetyStoppedWork = false;
@@ -6997,6 +7030,7 @@ void KEROSENE_CALL onTick(void*, double dt) {
         }
     } else {
         g_safetyHold = false;
+        g_safetyDidHardReset = false;
         g_safetyStoppedWork = false;
         g_safetyClearSince = -1.0;
     }
@@ -7036,9 +7070,11 @@ void KEROSENE_CALL onTick(void*, double dt) {
         }
         ++k;
     }
-    if (g_gravOn) gravTick(dt);  // chaos.gravity (v0.14.0)
-    luapk::runTicks(dt);  // v0.14.5: the helpers' machinery that runs every frame
-    luapk::metaTick();
+    if (g_gravOn && !holdTimers) gravTick(dt);  // chaos.gravity (v0.14.0)
+    if (!holdTimers) {
+        luapk::runTicks(dt);       // v0.14.5: the helpers' machinery that runs every frame
+        luapk::metaTick();
+    }
     if (g_autoStart && !g_autoDone) {  // Start Chaos Mode on Game Load: 5 s after you're in the game and the screen is up
         if (exists(self()) && !CAM::IS_SCREEN_FADED_OUT()) {
             if (g_autoSince < 0) g_autoSince = g_now;
@@ -7053,8 +7089,12 @@ void KEROSENE_CALL onTick(void*, double dt) {
     }
     {
         const double t0 = perf::ms();
-        luapk::propTick();  // v0.14.8: chaos.objects' ray sweep, only while an effect asked in the last 2 s
-        luapk::tick();  // v0.12.0: Lua effects waiting (chaos.wait, spawns) go on
+        if (!holdTimers) {
+            luapk::propTick();  // v0.14.8: chaos.objects' ray sweep, only while an effect asked in the last 2 s
+            luapk::tick();  // v0.12.0: Lua effects waiting (chaos.wait, spawns) go on
+        } else {
+            luapk::holdCos(dt);
+        }
         perf::g_luaMs = perf::ms() - t0;
     }
     ws::tick();     // v0.13.6: a Workshop download that finished

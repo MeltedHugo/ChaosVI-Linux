@@ -335,6 +335,26 @@ void tick() {
             ++k;
         }
 }
+void stopCosForFx(int fx) {
+    if (fx < 0) return;
+    for (Co& c : g_cos) {
+        if (c.fx != fx || c.dead) continue;
+        if (c.req) g_orphans.push_back(c.req);
+        if (L && c.th) {
+            const int was = g_curFx;
+            g_curFx = c.fx;
+            (void)lua_closethread(c.th, L);
+            g_curFx = was;
+        }
+        finish(c);
+    }
+    g_cos.erase(std::remove_if(g_cos.begin(), g_cos.end(), [](const Co& c) { return c.dead; }), g_cos.end());
+}
+void holdCos(double dt) {
+    for (Co& c : g_cos) {
+        if (!c.dead) c.at += dt;
+    }
+}
 void stopAllCos() {  // Clean Up Chaos
     for (Co& c : g_cos) {
         if (c.req) g_orphans.push_back(c.req);
