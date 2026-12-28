@@ -8,7 +8,7 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 ## Highlights
 
-- **280 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 160 in `Chaos`), including 40 real-time Vulkan screen shader effects.
+- **281 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 161 in `Chaos`), including 40 real-time Vulkan screen shader effects.
 - **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
 - **Streaming & Voting Ready** — supports **Twitch** and **Owncast** (public guest WebSocket or Integration token) voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
 - **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
@@ -97,7 +97,7 @@ chaos.effect{
 
 ---
 
-## Effects (280)
+## Effects (281)
 
 ### Meta (11)
 
@@ -364,7 +364,7 @@ chaos.effect{
 | Thunderstorm | `long` | A thunderstorm rolls in. |
 | Weather Roulette | `short` | The weather goes haywire and keeps changing every few seconds. |
 
-### World (55)
+### World (56)
 
 | Effect | Type | Description |
 | --- | --- | --- |
@@ -417,6 +417,7 @@ chaos.effect{
 | Sick Cam | `short` | Tilts and sways the horizon like seasickness. |
 | Spin Cam | `short` | Continuously orbits the camera around you. |
 | Swapped Colors | `short` | Rotates and swaps the red, green, and blue color channels. |
+| Textureless | `short` | Replaces textures with a flat grey surface. |
 | Tiled Screen | `short` | Tiles the screen into a 3x3 miniature grid. |
 | Too Much Information | `short` | Floods the HUD with massive live in-game telemetry. |
 | Very Low Res Gaming | `short` | Drops your effective resolution to giant 38p blocks. |

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **Textureless Effect (`effects/Chaos/textureless.lua`, `port/textureless_fx.inc`, `port/lua_packs.inc`, `port/vh_host.cpp`, `port/chaos_vi.cpp`):** Hooks `MainRender -> GBufEnd` (`chaos.canTextureless` / `chaos.textureless`) to clear `GBuf0` albedo to flat grey (`{0.35, 0.35, 0.35, 0.0}`) with proper D3D12X resource state tracking (`0x11D` -> `0x10E`), stripping surface albedo textures while preserving normals, lighting, shadows, sky, and UI.
 - **Water Effects (`effects/Chaos/climate_change.lua`, `effects/Chaos/drought.lua`, `port/water_fx.inc`, `port/lua_packs.inc`, `port/vh_host.cpp`, `port/chaos_vi.cpp`, `data/lua_natives.inc`):**
   - **Climate Change:** Expands ocean quads and culling/texture bounds map-wide (`chaos.fullWater`) and gradually raises `WATER::_SET_GLOBAL_WATER_HEIGHT_OFFSET` to `0.5 m` above the player's trigger-time foot level, snapping back cleanly when stopped.
   - **Drought:** Drains oceans, inland lakes, rivers, pools, and waterfalls (`chaos.noWater`) across both rendering and water-height/buoyancy queries (so drained basins can be walked and driven through without triggering swimming), restoring everything on stop or safety reset.

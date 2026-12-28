@@ -7,6 +7,7 @@
 #include "vk_compat.h"
 #include "vulkan_fx.inc"
 #include "water_fx.inc"
+#include "textureless_fx.inc"
 
 #include <algorithm>
 #include <array>
@@ -1299,6 +1300,7 @@ extern "C" bool vh_pengvin_init(const pengvin_host_api_t* host) {
         initDefaultNavKeys();
         vkfx::registerHook(host);
         waterfx::registerHooks(host);
+        texturelessfx::registerHooks(host);
         return true;
     } catch (...) {
         return false;
@@ -1699,6 +1701,7 @@ extern "C" void vh_pengvin_shutdown() {
         }
         vkfx::shutdownHook(h);
         waterfx::shutdown(h);
+        texturelessfx::shutdown();
         if (g_initialized.exchange(false, std::memory_order_acq_rel)) {
             chaos_shutdown();
         } else {
@@ -2562,6 +2565,22 @@ extern "C" bool chaos_water_mode(int mode, float* out_base_z) {
         return waterfx::setMode(g_host.load(std::memory_order_acquire), m, out_base_z);
     } catch (...) {
         if (out_base_z) *out_base_z = 0.0f;
+        return false;
+    }
+}
+
+extern "C" bool chaos_textureless_available() {
+    try {
+        return texturelessfx::isAvailable();
+    } catch (...) {
+        return false;
+    }
+}
+
+extern "C" bool chaos_textureless_mode(bool on) {
+    try {
+        return texturelessfx::setEnabled(on);
+    } catch (...) {
         return false;
     }
 }
