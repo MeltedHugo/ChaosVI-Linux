@@ -569,6 +569,19 @@ int cSetHead(lua_State* s) {
     return pushBool(s, true);
 }
 
+// WaterMgr grid overrides (1.0.2.1):
+// - chaos.fullWater(true/false) expands ocean quads & culling globally; returns (ok, baseZ).
+// - chaos.noWater(true/false) clears WaterMgr spatial grid cells (ocean + lakes/ponds); returns (ok, baseZ).
+int pushWaterMode(lua_State* s, int onMode) {
+    float baseZ = 0.0f;
+    const bool ok = chaos_water_mode(lua_toboolean(s, 1) != 0 ? onMode : 0, &baseZ);
+    lua_pushboolean(s, ok ? 1 : 0);
+    lua_pushnumber(s, lua_Number(baseZ));
+    return 2;
+}
+int cFullWater(lua_State* s) { return pushWaterMode(s, 1); }
+int cNoWater(lua_State* s) { return pushWaterMode(s, 2); }
+
 // Body size (Menyoo's way, as Huge Player): chaos.playerSize(k) for you, chaos.everyoneSize(k) for everyone around you
 // and you; nil puts it back. chaos.canResize().
 int cCanResize(lua_State* s) { return pushBool(s, sizeOk()); }
@@ -1370,7 +1383,7 @@ void open() {
                                    {"setComboEffects", cSetComboEffects}, {"noChaos", cNoChaos}, {"hideUi", cHideUi},
                                    {"noPausing", cNoPausing}, {"cycleCamera", cCycleCamera},
                                    {"reinvoke", cReinvoke}, {"hasHistory", cHasHistory}, {"deepFry", cDeepFry},
-                                   {"screenFx", cScreenFx},
+                                   {"screenFx", cScreenFx}, {"fullWater", cFullWater}, {"noWater", cNoWater},
                                    {nullptr, nullptr}};
     luaL_newlib(L, api);
     lua_pushinteger(L, 3);  // v0.14.5: 3 (every built-in effect's helpers); v0.14.0: 2 (chaos.save / chaos.load)

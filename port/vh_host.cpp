@@ -6,6 +6,7 @@
 #include <main.h>
 #include "vk_compat.h"
 #include "vulkan_fx.inc"
+#include "water_fx.inc"
 
 #include <algorithm>
 #include <array>
@@ -1297,6 +1298,7 @@ extern "C" bool vh_pengvin_init(const pengvin_host_api_t* host) {
 
         initDefaultNavKeys();
         vkfx::registerHook(host);
+        waterfx::registerHooks(host);
         return true;
     } catch (...) {
         return false;
@@ -1696,6 +1698,7 @@ extern "C" void vh_pengvin_shutdown() {
             g_hooks_installed.clear();
         }
         vkfx::shutdownHook(h);
+        waterfx::shutdown(h);
         if (g_initialized.exchange(false, std::memory_order_acq_rel)) {
             chaos_shutdown();
         } else {
@@ -2548,6 +2551,18 @@ VH_API void showNotification(const char* utf8) {
     const auto* h = g_host.load(std::memory_order_acquire);
     if (h && h->toast && utf8 && *utf8) {
         h->toast(h->ctx, strToUtf8(utf8), 4000u);
+    }
+}
+
+extern "C" bool chaos_water_mode(int mode, float* out_base_z) {
+    try {
+        const auto m = mode == 1 ? waterfx::Mode::FullWorld
+                     : mode == 2 ? waterfx::Mode::NoWater
+                                 : waterfx::Mode::Normal;
+        return waterfx::setMode(g_host.load(std::memory_order_acquire), m, out_base_z);
+    } catch (...) {
+        if (out_base_z) *out_base_z = 0.0f;
+        return false;
     }
 }
 

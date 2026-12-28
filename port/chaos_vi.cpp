@@ -23,6 +23,7 @@ extern "C" int chaos_bridge_connect_proxy();
 extern "C" void chaos_bridge_set_state(int vkcapture_wanted, int twitch_wanted, int http_port,
                                        int github_wanted, const char* owncast_host, int owncast_port);
 extern "C" void chaos_bridge_stop_game_relays(void);
+extern "C" bool chaos_water_mode(int mode, float* out_base_z);
 extern "C" int vh_host_listen_loopback(uint16_t port, uint32_t backlog, uint16_t* out_port);
 extern "C" int vh_host_http_get(const char* url, const char* headers, uint32_t timeout_ms, uint64_t body_cap,
                                 uint32_t* out_status, char** out_body, size_t* out_len);
@@ -2234,6 +2235,7 @@ template <class F> F vhFn(const char* name) {
 }
 bool g_unloadHooked = true;
 void onUnload() {
+    chaos_water_mode(0, nullptr);
     cvi_audio_shutdown();
     logLine("chaos: unloading: sound device closed");
 }
@@ -5649,6 +5651,7 @@ void stopAll() {
     g_noPause = false;
     peeStop();  // Take a Piss is instant now (v0.10.22): one still waiting for its turn ends here
     zooStop();
+    chaos_water_mode(0, nullptr);
     luapk::runStopAll();  // v0.14.5: rains, sizes, Locked In... still on
     g_cancelling = false;
     g_recent.clear();

@@ -8,7 +8,7 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 ## Highlights
 
-- **278 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 158 in `Chaos`), including 40 real-time Vulkan screen shader effects.
+- **280 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 160 in `Chaos`), including 40 real-time Vulkan screen shader effects.
 - **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
 - **Streaming & Voting Ready** — supports **Twitch** and **Owncast** (public guest WebSocket or Integration token) voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
 - **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
@@ -97,7 +97,7 @@ chaos.effect{
 
 ---
 
-## Effects (278)
+## Effects (280)
 
 ### Meta (11)
 
@@ -364,7 +364,7 @@ chaos.effect{
 | Thunderstorm | `long` | A thunderstorm rolls in. |
 | Weather Roulette | `short` | The weather goes haywire and keeps changing every few seconds. |
 
-### World (53)
+### World (55)
 
 | Effect | Type | Description |
 | --- | --- | --- |
@@ -375,10 +375,12 @@ chaos.effect{
 | Arced Screen | `short` | Curves the screen downward into a warped arc. |
 | Auto-Rotate Screen | `short` | Continuously spins the entire screen 360 degrees. |
 | BLOOOOOM | `short` | Recorded in 2008 racing game bloom. |
+| Climate Change | `long` | Floods the entire map and slowly raises water to knee-deep where you stood; snaps back when it ends. |
 | Colorful World | `short` | Bathes the world in animated rainbow color waves. |
 | Creepypasta Mode | `short` | Hyper-realistic blood vignette straight from 2011. |
 | Deep Fried | `short` | Cranks contrast, saturation, and crunch to meme levels. |
 | Dimension Warp | `short` | Warps and folds horizontal screen coordinates into repeating strips. |
+| Drought | `long` | Removes all ocean, lake, and pond water until the effect ends. |
 | DVD Screensaver | `short` | Hope the bouncing box hits the corner. |
 | Earthquake | `short` | The ground shakes: camera jolts, cars bounce, people stumble. |
 | Explosion Ahead | `instant` | A small explosion 15 m in front of you. |

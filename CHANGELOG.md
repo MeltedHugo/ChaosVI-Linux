@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **Water Effects (`effects/Chaos/climate_change.lua`, `effects/Chaos/drought.lua`, `port/water_fx.inc`, `port/lua_packs.inc`, `port/vh_host.cpp`, `port/chaos_vi.cpp`, `data/lua_natives.inc`):**
+  - **Climate Change:** Expands ocean quads and culling/texture bounds map-wide (`chaos.fullWater`) and gradually raises `WATER::_SET_GLOBAL_WATER_HEIGHT_OFFSET` to `0.5 m` above the player's trigger-time foot level, snapping back cleanly when stopped.
+  - **Drought:** Drains oceans, inland lakes, rivers, pools, and waterfalls (`chaos.noWater`) across both rendering and water-height/buoyancy queries (so drained basins can be walked and driven through without triggering swimming), restoring everything on stop or safety reset.
 - **Isolated Dev Build Mode (`./install.sh --dev`):** Added a `--dev` / `-d` install flag that builds and deploys to `~/.local/share/PengVIn/mods/chaos-vi-dev/` with staged name `"Chaos VI (Dev)"`, version `<base>-dev.<sha>[+dirty]`, compiled `CHAOS_VI_NAME_OVERRIDE`/`CHAOS_VI_VERSION_OVERRIDE` metadata, `host.mod_id()`-aware fallback path resolution (`src/lib.rs`), and a `.pengvin/state.toml` coexistence warning when another Chaos VI install is enabled—without modifying tracked `Cargo.toml`, `Cargo.lock`, or `mod.toml`.
 
 ### Changed
