@@ -14,6 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 - **README Banner:** Replaced the GitHub `README.md` header image with [banner.jpg](banner.jpg) (README-only) and removed the previous large icon file.
 
+### Fixed
+- **Beyblade (`effects/ChaosVI Originals/beyblade.lua`):** Replaced per-frame `SET_ENTITY_ROTATION` pinning with smooth Z spinning paired with world-velocity preservation (`ENTITY::GET_ENTITY_VELOCITY` / `SET_ENTITY_VELOCITY`) and chassis friction override, so both parked and occupied vehicles spin like tops while continuing to move, slide, and collide naturally.
+
 ## [0.22.0] - 2026-12-26
 
 ### Added
