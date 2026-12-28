@@ -535,16 +535,17 @@ int cRestoreBody(lua_State* s) {
     return 0;
 }
 
-// Head size: chaos.setHead("big" | "small"), chaos.setHead(nil) puts it back; chaos.canSetHead().
+// Head size: chaos.setHead("big" | "small" [, allCreatures]), chaos.setHead(nil) puts it back; chaos.canSetHead().
 int cCanSetHead(lua_State* s) { return pushBool(s, bigHeadOk()); }
 int cSetHead(lua_State* s) {
     if (lua_isnoneornil(s, 1)) return pushBool(s, runOff("head"));
     const char* k = luaL_checkstring(s, 1);
     const bool tiny = _stricmp(k, "small") == 0;
     if (!tiny && _stricmp(k, "big") != 0) return luaL_error(s, "setHead: \"big\", \"small\" or nil");
+    const bool all = lua_toboolean(s, 2) != 0;
     runOff("head");
     runOn("head", bigHeadTick, bigHeadStop);
-    headStart(tiny ? HEAD_SMALL : HEAD_BIG);
+    headStart(tiny ? HEAD_SMALL : HEAD_BIG, all);
     return pushBool(s, true);
 }
 

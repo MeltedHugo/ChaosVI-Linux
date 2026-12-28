@@ -4442,7 +4442,22 @@ std::vector<Ped> pedsWide(float radius, size_t max) {
 constexpr uint32_t kHeadCtl = 0x0B8484E2;
 constexpr float kBigHead = 2.2f, kSmallHead = -0.5f;
 enum HeadKind { HEAD_BIG, HEAD_SMALL, HEAD_WEIRD };
-struct BigHead { bool on = false; uint64_t store = 0; float old = 0.f; int kind = HEAD_BIG; double t0 = 0, next = 0; float last = -9.f; int slot = -1; Ped ped; } g_bigHead;
+struct HeadTarget {
+    Ped ped;
+    uint64_t addr = 0;
+    uint64_t store = 0;
+    int slot = -1;
+    float old = 0.f;
+    bool applied = false;
+    bool noCtl = false;
+};
+struct BigHead {
+    bool on = false;
+    bool all = false;
+    int kind = HEAD_BIG;
+    double t0 = 0, next = 0, nextScan = 0;
+    std::vector<HeadTarget> targets;
+} g_bigHead;
 int headSlot(uint64_t s) {
     uint64_t list = 0;
     uint32_t n = 0;
@@ -4477,66 +4492,119 @@ bool bigHeadOk() {
         if (c.id == kHeadCtl) return true;
     return false;
 }
-void headStart(int kind) {
-    const uint64_t s = diag::storeOf(diag::myPed());
-    g_bigHead = BigHead{s != 0, s, 0.f, kind, g_now};
-    g_bigHead.slot = headSlot(s);
-    g_bigHead.ped = self();
-    if (!headValue(s, g_bigHead.slot, &g_bigHead.old)) g_bigHead.old = 0.f;  // v0.14.7: one read, not a second full scan
-    if (s && kind != HEAD_WEIRD) {
-        g_bigHead.last = kind == HEAD_SMALL ? kSmallHead : kBigHead;
-        const double t0 = perf::ms();
-        diag::guardedSet(s, kHeadCtl, g_bigHead.last);
-        const double took = perf::ms() - t0;
-        g_bigHead.next = g_now + 1.0;
-        float after = -99.f;
-        const bool read = headValue(s, g_bigHead.slot, &after);
-        char m[200];
-        snprintf(m, sizeof m, "perf: head: slot %d, was %.3f, set %.3f in %.2f ms, read back %s%.3f", g_bigHead.slot, g_bigHead.old,
-                 g_bigHead.last, took, read ? "" : "(failed) ", after);
+bool headApplyTarget(HeadTarget& t, float want, bool forceWrite) {
+    if (!exists(t.ped) || !diag::bodyOk()) return false;
+    const uint64_t ped = looks::guardedResolve(t.ped.a, t.ped.b);
+    if (!ped) return false;
+    const uint64_t curStore = diag::storeOf(ped);
+    if (!curStore) return false;
+    if (ped != t.addr || curStore != t.store || t.slot < 0) {
+        const int slot = headSlot(curStore);
+        if (slot < 0) {
+            t.addr = ped;
+            t.store = 0;
+            t.slot = -1;
+            t.noCtl = true;
+            return false;
+        }
+        t.addr = ped;
+        t.store = curStore;
+        t.slot = slot;
+        t.noCtl = false;
+        if (!headValue(curStore, slot, &t.old)) t.old = 0.f;
+        forceWrite = true;
+    }
+    float cur = want;
+    const bool read = headValue(t.store, t.slot, &cur);
+    if (forceWrite || !read || std::fabs(cur - want) > 0.01f) {
+        if (!diag::guardedSet(t.store, kHeadCtl, want)) return false;
+        t.applied = true;
+    }
+    return true;
+}
+void headRestoreTarget(HeadTarget& t) {
+    if (!t.applied || !exists(t.ped) || !diag::bodyOk()) return;
+    const uint64_t ped = looks::guardedResolve(t.ped.a, t.ped.b);
+    if (!ped) return;
+    const uint64_t curStore = diag::storeOf(ped);
+    if (curStore && curStore == t.store && t.slot >= 0) diag::guardedSet(curStore, kHeadCtl, t.old);
+    t.applied = false;
+}
+void headScanTargets(float want, bool logSummary) {
+    const Vector3 here = coords(self());
+    // Evict dead or distant creatures (restoring their head size before dropping them).
+    g_bigHead.targets.erase(std::remove_if(g_bigHead.targets.begin(), g_bigHead.targets.end(),
+                                           [&](HeadTarget& t) {
+                                               if (!exists(t.ped)) return true;
+                                               if (!(t.ped == self()) && dist(coords(t.ped), here) > 210.f) {
+                                                   headRestoreTarget(t);
+                                                   return true;
+                                               }
+                                               return false;
+                                           }),
+                            g_bigHead.targets.end());
+
+    auto addPed = [&](const Ped& p) {
+        if (!exists(p)) return;
+        for (const HeadTarget& t : g_bigHead.targets)
+            if (t.ped == p) return;
+        if (g_bigHead.targets.size() >= 150) return;
+        HeadTarget t;
+        t.ped = p;
+        headApplyTarget(t, want, true);
+        g_bigHead.targets.push_back(t);
+    };
+
+    addPed(self());
+    if (g_bigHead.all) {
+        for (const Ped& p : pedsWide(180.f, 140)) addPed(p);
+    }
+
+    if (logSummary) {
+        int applied = 0, noCtl = 0;
+        for (const HeadTarget& t : g_bigHead.targets) {
+            if (t.applied) ++applied;
+            else if (t.noCtl) ++noCtl;
+        }
+        char m[180];
+        snprintf(m, sizeof m, "chaos: head: %s (%d/%zu creatures applied, %d without kHeadCtl)",
+                 g_bigHead.all ? "all creatures" : "player", applied, g_bigHead.targets.size(), noCtl);
         logLine(m);
     }
 }
-void bigHeadStart() { headStart(HEAD_BIG); }
+void headStart(int kind, bool all = false) {
+    g_bigHead = BigHead{};
+    g_bigHead.on = diag::bodyOk();
+    g_bigHead.all = all;
+    g_bigHead.kind = kind;
+    g_bigHead.t0 = g_now;
+    g_bigHead.next = g_now + 0.05;
+    g_bigHead.nextScan = g_now + 0.4;
+    if (!g_bigHead.on) return;
+    const float want = kind == HEAD_WEIRD ? 0.5f : (kind == HEAD_SMALL ? kSmallHead : kBigHead);
+    headScanTargets(want, true);
+}
+void bigHeadStart() { headStart(HEAD_BIG, true); }
 void bigHeadTick(double) {
-    if (!g_bigHead.on || g_now < g_bigHead.next) return;
+    if (!g_bigHead.on || !diag::bodyOk()) return;
     const bool weird = g_bigHead.kind == HEAD_WEIRD;
+    const float want = weird ? (0.5f + 1.0f * float(std::sin((g_now - g_bigHead.t0) * 2.5)))
+                             : (g_bigHead.kind == HEAD_SMALL ? kSmallHead : kBigHead);
+    if (g_bigHead.all && g_now >= g_bigHead.nextScan) {
+        g_bigHead.nextScan = g_now + 0.4;
+        headScanTargets(want, false);
+    }
+    if (g_now < g_bigHead.next) return;
     g_bigHead.next = g_now + (weird ? 0.1 : 0.05);
-    if (!(self() == g_bigHead.ped) || g_bigHead.slot < 0 || !g_bigHead.store) {
-        const uint64_t s = diag::storeOf(diag::myPed());
-        if (!s) return;
-        g_bigHead.ped = self();
-        g_bigHead.store = s;
-        g_bigHead.slot = headSlot(s);
-        if (g_bigHead.slot < 0) return;
-        if (!headValue(s, g_bigHead.slot, &g_bigHead.old)) g_bigHead.old = 0.f;
+    for (HeadTarget& t : g_bigHead.targets) {
+        if (!t.noCtl) headApplyTarget(t, want, weird);
     }
-    const uint64_t s = g_bigHead.store;
-    if (!weird) {
-        const float want = g_bigHead.kind == HEAD_SMALL ? kSmallHead : kBigHead;
-        float cur = want;
-        const bool read = headValue(s, g_bigHead.slot, &cur);
-        if (!read || std::fabs(cur - want) > 0.01f) {
-            const double t0 = perf::ms();
-            diag::guardedSet(s, kHeadCtl, want);
-            const double took = perf::ms() - t0;
-            static int resets = 0;
-            if (++resets <= 5) {
-                char m[200];
-                snprintf(m, sizeof m, "chaos: head: the game had put the head back (read %.3f, want %.3f, was %.3f): set again in %.2f ms",
-                         cur, want, g_bigHead.old, took);
-                logLine(m);
-            }
-        }
-        return;
-    }
-    // about one swing from tiny to huge and back every 2.5 s, like Wobbly Size
-    const float v = 0.5f + 1.0f * float(std::sin((g_now - g_bigHead.t0) * 2.5));
-    diag::guardedSet(s, kHeadCtl, v);
 }
 void bigHeadStop() {
-    if (g_bigHead.on && self() == g_bigHead.ped && g_bigHead.store) diag::guardedSet(g_bigHead.store, kHeadCtl, g_bigHead.old);
-    g_bigHead.on = false;
+    if (g_bigHead.on) {
+        for (HeadTarget& t : g_bigHead.targets) headRestoreTarget(t);
+    }
+    g_bigHead = BigHead{};
 }
 constexpr uint64_t kNearPoint = 0xF9ACE1E1A64A83B4ull, kItemAt = 0xF05489EDD8A5D1D3ull;
 std::vector<Entity> propsNear(float radius, size_t max) {

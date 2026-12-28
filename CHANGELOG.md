@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Isolated Dev Build Mode (`./install.sh --dev`):** Added a `--dev` / `-d` install flag that builds and deploys to `~/.local/share/PengVIn/mods/chaos-vi-dev/` with staged name `"Chaos VI (Dev)"`, version `<base>-dev.<sha>[+dirty]`, compiled `CHAOS_VI_NAME_OVERRIDE`/`CHAOS_VI_VERSION_OVERRIDE` metadata, `host.mod_id()`-aware fallback path resolution (`src/lib.rs`), and a `.pengvin/state.toml` coexistence warning when another Chaos VI install is enabled—without modifying tracked `Cargo.toml`, `Cargo.lock`, or `mod.toml`.
 
 ### Changed
+- **Big Head Mode (`effects/ChaosVI Originals/big_head_mode.lua`, `port/chaos_vi.cpp`, `port/lua_packs.inc`):** Extended `Big Head Mode` to affect all nearby creatures — player, ambient NPCs, mission NPCs, and animals (`pedsWide` + `kHeadCtl`), re-validating entity parameter stores and restoring heads cleanly on stop or distance eviction.
 - **README Banner:** Replaced the GitHub `README.md` header image with [banner.jpg](banner.jpg) (README-only) and removed the previous large icon file.
 
 ### Fixed
