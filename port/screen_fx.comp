@@ -44,6 +44,7 @@ const uint FL_FREAKOUT      = 1u << 23;
 const uint FL_ARC           = 1u << 24;
 const uint FL_DIM_WARP      = 1u << 25;
 const uint FL_FOURTH_DIM    = 1u << 26;
+const uint FL_CONSOLE_720P  = 1u << 27;
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -219,6 +220,11 @@ void main() {
     }
     if (blk > 1) {
         sp = clamp((sp / blk) * blk + (blk / 2), ivec2(0), maxPix);
+    } else if ((flags & FL_CONSOLE_720P) != 0u) {
+        float targetH = min(fsize.y, 720.0);
+        float targetW = max(1.0, floor(targetH * (fsize.x / max(fsize.y, 1.0)) + 0.5));
+        vec2 grid = vec2(targetW, targetH);
+        sp = clamp(ivec2(((floor(uv * grid) + 0.5) / grid) * fsize), ivec2(0), maxPix);
     }
 
     vec4 raw = imageLoad(uSrc, sp);

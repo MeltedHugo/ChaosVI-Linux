@@ -1,7 +1,7 @@
 name = "Chaos VI"
 version = "0.22.0"
 author = "Ghostdudes / Ember"
-description = "Chaos VI mod with 281 Lua effects, Twitch/Owncast voting, and OBS browser overlay. Ctrl+L toggles Chaos, Ctrl+. opens menu, Ctrl+, opens effect list."
+description = "Chaos VI mod with 283 Lua effects, Twitch/Owncast voting, and OBS browser overlay. Ctrl+L toggles Chaos, Ctrl+. opens menu, Ctrl+, opens effect list."
 abi = "1.4"
 library = "libchaos_vi.so"
 enabled = false

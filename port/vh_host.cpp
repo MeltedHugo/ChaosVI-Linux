@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -64,6 +65,8 @@ std::string g_mod_dir;
 
 std::atomic<bool> g_initialized{false};
 std::atomic<bool> g_shutting_down{false};
+std::atomic<int> g_fpsLimit{0};
+std::atomic<bool> g_fpsHold{false};
 std::atomic<bool> g_in_fiber{false};
 std::atomic<uint64_t> g_active_fiber{0};
 
@@ -1349,6 +1352,27 @@ extern "C" void vh_pengvin_tick(uint32_t /*frame*/, double dt, bool /*player_rea
             std::lock_guard<std::mutex> dlk(g_draw_mutex);
             g_render_cmds.swap(g_build_cmds);
         }
+
+        // Frame limiter used by Console Experience (chaos.fpsLimit); yields CPU without blocking shutdown or transitions.
+        static std::chrono::steady_clock::time_point s_fpsNext{};
+        const int fpsCap = g_fpsLimit.load(std::memory_order_acquire);
+        if (fpsCap > 0 && !g_fpsHold.load(std::memory_order_acquire) &&
+            !g_shutting_down.load(std::memory_order_acquire)) {
+            const auto interval = std::chrono::microseconds(1000000 / fpsCap);
+            const auto now = std::chrono::steady_clock::now();
+            if (s_fpsNext.time_since_epoch().count() == 0 || now > s_fpsNext + interval * 2) {
+                s_fpsNext = now + interval;
+            } else {
+                s_fpsNext += interval;
+            }
+            if (s_fpsNext > now) {
+                std::this_thread::sleep_until(s_fpsNext);
+            } else {
+                s_fpsNext = now;
+            }
+        } else {
+            s_fpsNext = std::chrono::steady_clock::time_point{};
+        }
     } catch (...) {
     }
 }
@@ -1702,6 +1726,7 @@ extern "C" void vh_pengvin_shutdown() {
         vkfx::shutdownHook(h);
         waterfx::shutdown(h);
         texturelessfx::shutdown();
+        g_fpsLimit.store(0, std::memory_order_release);
         if (g_initialized.exchange(false, std::memory_order_acq_rel)) {
             chaos_shutdown();
         } else {
@@ -2583,6 +2608,14 @@ extern "C" bool chaos_textureless_mode(bool on) {
     } catch (...) {
         return false;
     }
+}
+
+extern "C" void chaos_fps_limit(int fps) {
+    g_fpsLimit.store(fps <= 0 ? 0 : std::clamp(fps, 1, 240), std::memory_order_release);
+}
+
+extern "C" void chaos_fps_hold(bool hold) {
+    g_fpsHold.store(hold, std::memory_order_release);
 }
 
 extern "C" size_t chaos_format_timestamp(char* out, size_t cap) {

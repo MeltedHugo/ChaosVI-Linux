@@ -26,6 +26,8 @@ extern "C" void chaos_bridge_stop_game_relays(void);
 extern "C" bool chaos_water_mode(int mode, float* out_base_z);
 extern "C" bool chaos_textureless_available();
 extern "C" bool chaos_textureless_mode(bool on);
+extern "C" void chaos_fps_limit(int fps);
+extern "C" void chaos_fps_hold(bool hold);
 extern "C" int vh_host_listen_loopback(uint16_t port, uint32_t backlog, uint16_t* out_port);
 extern "C" int vh_host_http_get(const char* url, const char* headers, uint32_t timeout_ms, uint64_t body_cap,
                                 uint32_t* out_status, char** out_body, size_t* out_len);
@@ -2239,6 +2241,7 @@ bool g_unloadHooked = true;
 void onUnload() {
     chaos_water_mode(0, nullptr);
     chaos_textureless_mode(false);
+    chaos_fps_limit(0);
     cvi_audio_shutdown();
     logLine("chaos: unloading: sound device closed");
 }
@@ -5610,7 +5613,7 @@ bool isCutsceneDisruptive(const Effect& e) {
         "Goodbye", "Zoom Zoom Cam", "Forced Look Behind", "First Person",
         "Zero Gravity", "Low Gravity", "Anti-Gravity Zone",
         "Ped Rain", "Vehicle Rain", "Animal Rain",
-        "Fake Crash", "Autorun", "Forced Walk", "Forced Aim",
+        "Fake Crash", "Autorun", "Forced Walk", "Forced Aim", "Lag",
         "Spawn Police", "Spawn Tanks", "Spawn Tug", "Spawn Jet", "Spawn Dumptruck", "Need a Taxi"
     };
     for (const char* n : kBlocked)
@@ -5645,6 +5648,7 @@ void setPaused(bool on) {
     notify(on ? "Chaos paused" : "Chaos resumed");
     logLine(on ? "chaos: paused (running effects stopped, timers hold)" : "chaos: resumed (running effects started again)");
 }
+
 void stopAll() {
     g_cancelling = true;
     while (!g_active.empty()) stopOne(g_active.size() - 1);
@@ -5656,6 +5660,7 @@ void stopAll() {
     zooStop();
     chaos_water_mode(0, nullptr);
     chaos_textureless_mode(false);
+    chaos_fps_limit(0);
     luapk::runStopAll();  // v0.14.5: rains, sizes, Locked In... still on
     g_cancelling = false;
     g_recent.clear();
@@ -7042,6 +7047,7 @@ void KEROSENE_CALL onTick(void*, double dt) {
         g_safetyClearSince = -1.0;
     }
     const bool holdTimers = g_paused || inTransition || gameMenuPaused;
+    chaos_fps_hold(holdTimers);
     if (inTransition) resetCutsceneProtect();
     else cutsceneProtectTick(holdTimers);
     if (holdTimers) {  // Pause Chaos / game pause menu or map / safety hold: every timer holds still

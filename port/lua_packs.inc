@@ -583,6 +583,10 @@ int cFullWater(lua_State* s) { return pushWaterMode(s, 1); }
 int cNoWater(lua_State* s) { return pushWaterMode(s, 2); }
 int cCanTextureless(lua_State* s) { return pushBool(s, chaos_textureless_available()); }
 int cTextureless(lua_State* s) { return pushBool(s, chaos_textureless_mode(lua_toboolean(s, 1) != 0)); }
+int cFpsLimit(lua_State* s) {
+    chaos_fps_limit(lua_isnoneornil(s, 1) ? 0 : int(luaL_checkinteger(s, 1)));
+    return 0;
+}
 
 // Body size (Menyoo's way, as Huge Player): chaos.playerSize(k) for you, chaos.everyoneSize(k) for everyone around you
 // and you; nil puts it back. chaos.canResize().
@@ -1386,7 +1390,7 @@ void open() {
                                    {"noPausing", cNoPausing}, {"cycleCamera", cCycleCamera},
                                    {"reinvoke", cReinvoke}, {"hasHistory", cHasHistory}, {"deepFry", cDeepFry},
                                    {"screenFx", cScreenFx}, {"fullWater", cFullWater}, {"noWater", cNoWater},
-                                   {"canTextureless", cCanTextureless}, {"textureless", cTextureless},
+                                   {"canTextureless", cCanTextureless}, {"textureless", cTextureless}, {"fpsLimit", cFpsLimit},
                                    {nullptr, nullptr}};
     luaL_newlib(L, api);
     lua_pushinteger(L, 3);  // v0.14.5: 3 (every built-in effect's helpers); v0.14.0: 2 (chaos.save / chaos.load)

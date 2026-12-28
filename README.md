@@ -8,7 +8,7 @@ A native Linux **PengVIn Mod ABI v1** port of **Chaos VI** (originally by **Ghos
 
 ## Highlights
 
-- **281 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 161 in `Chaos`), including 40 real-time Vulkan screen shader effects.
+- **283 Lua Chaos Effects** across 9 categories (120 in `ChaosVI Originals`, 163 in `Chaos`), including 40 real-time Vulkan screen shader effects.
 - **Native Vulkan Overlay & Shaders** — renders the timer bar, active effects, menu, splash screen, and pre-upscale post-process shaders directly inside PengVIn.
 - **Streaming & Voting Ready** — supports **Twitch** and **Owncast** (public guest WebSocket or Integration token) voting, with an OBS Browser Source ballot (`http://127.0.0.1:9091`, `520 × 400`) and `obs-vkcapture` support out of the box via `chaos-vi-bridge`.
 - **Stability Guards** — automatically pauses timers and cleans up active effects during fades, loading screens, death, and pause/map menus, and blocks unsafe teleports during cutscenes.
@@ -97,7 +97,7 @@ chaos.effect{
 
 ---
 
-## Effects (281)
+## Effects (283)
 
 ### Meta (11)
 
@@ -364,7 +364,7 @@ chaos.effect{
 | Thunderstorm | `long` | A thunderstorm rolls in. |
 | Weather Roulette | `short` | The weather goes haywire and keeps changing every few seconds. |
 
-### World (56)
+### World (58)
 
 | Effect | Type | Description |
 | --- | --- | --- |
@@ -377,6 +377,7 @@ chaos.effect{
 | BLOOOOOM | `short` | Recorded in 2008 racing game bloom. |
 | Climate Change | `long` | Floods the entire map and slowly raises water to knee-deep where you stood; snaps back when it ends. |
 | Colorful World | `short` | Bathes the world in animated rainbow color waves. |
+| Console Experience | `short` | Locks your framerate to 20 FPS and simulates a 720p resolution. |
 | Creepypasta Mode | `short` | Hyper-realistic blood vignette straight from 2011. |
 | Deep Fried | `short` | Cranks contrast, saturation, and crunch to meme levels. |
 | Dimension Warp | `short` | Warps and folds horizontal screen coordinates into repeating strips. |
@@ -392,6 +393,7 @@ chaos.effect{
 | GTA 2 | `short` | Fixed top-down overhead camera centered on you that never rotates. |
 | Hue Shift | `short` | Continuously cycles every color hue across the screen. |
 | Hyper LSD Mode | `short` | Reality melts into high-speed rainbow waves. |
+| Lag | `short` | Simulates awful 1500 ms ping: you and everything around you keep rubber-banding back. |
 | Lights Out | `long` | City streetlights, headlights and police light bars go dark. |
 | Literal Tunnel Vision | `short` | You can only see through a small peephole in the center. |
 | Local Co-op | `short` | Splits the view into side-by-side duplicate screens. |
